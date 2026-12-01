@@ -40,6 +40,9 @@ Route::middleware('jwt')->group(function (): void {
     // Fitur role SPV (read-only tim sesuai departemennya)
     Route::middleware('role:spv')->prefix('spv')->group(function (): void {
         Route::get('/dashboard', [SpvController::class, 'dashboard']);
+        Route::get('/attendance/self', [KaryawanController::class, 'attendance']);
+        Route::post('/attendance/self/clock-in', [KaryawanController::class, 'clockIn']);
+        Route::post('/attendance/self/clock-out', [KaryawanController::class, 'clockOut']);
         Route::get('/team', [SpvController::class, 'team']);
         Route::get('/attendance/today', [SpvController::class, 'attendanceToday']);
         Route::get('/attendance/history', [SpvController::class, 'attendanceHistory']);

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api.js';
+import { useAuth } from '../hooks/useAuth.js';
 import { attendanceStatusLabel } from '../utils/formatters.js';
 
 const FaceAttendance = () => {
@@ -20,10 +21,12 @@ const FaceAttendance = () => {
   const [useAlternative, setUseAlternative] = useState(false);
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState({ message: '', error: '' });
+  const { user } = useAuth();
+  const isSpv = user?.role === 'spv';
 
   const loadAttendance = async () => {
     try {
-      const res = await api.getKaryawanAttendance();
+      const res = isSpv ? await api.getSpvSelfAttendance() : await api.getKaryawanAttendance();
       setData(res.data);
     } catch (err) {
       setFeedback({ message: '', error: err.message });
@@ -52,7 +55,7 @@ const FaceAttendance = () => {
       clearInterval(timer);
       stopCamera();
     };
-  }, []);
+  }, [isSpv]);
 
   // Attach active MediaStream after <video> is mounted in DOM
   useEffect(() => {
@@ -161,8 +164,8 @@ const FaceAttendance = () => {
         notes: notes || null,
       };
       const res = action === 'in'
-        ? await api.clockIn(payload)
-        : await api.clockOut(payload);
+        ? (isSpv ? await api.clockInSpv(payload) : await api.clockIn(payload))
+        : (isSpv ? await api.clockOutSpv(payload) : await api.clockOut(payload));
 
       setFeedback({ message: res.message, error: '' });
       setNotes('');
@@ -188,42 +191,54 @@ const FaceAttendance = () => {
   }).format(now);
 
   return (
-    <div className="page">
+    <div className={`page ${isSpv ? 'spv-attendance-page' : ''}`}>
       <div className="page-header">
         <div>
-          <div className="eyebrow">Absensi Pengenalan Wajah</div>
-          <h1 className="page-title">Absensi Wajah</h1>
-          <p className="page-subtitle">Verifikasi wajah melalui kamera perangkat sebelum melakukan Clock In atau Clock Out.</p>
+          <div className="eyebrow">{isSpv ? 'Portal SPV' : 'Absensi Pengenalan Wajah'}</div>
+          <h1 className="page-title">{isSpv ? 'Absensi saya' : 'Absensi Wajah'}</h1>
+          <p className="page-subtitle">
+            {isSpv
+              ? 'Mulai hari produktif Anda dengan absensi yang aman dan mudah.'
+              : 'Verifikasi wajah melalui kamera perangkat sebelum melakukan Clock In atau Clock Out.'}
+          </p>
         </div>
+        {isSpv && <span className="spv-camera-ready-pill"><span /> Kamera siap</span>}
       </div>
 
-      <section className="hero-card">
-        <div>
-          <h2 className="hero-title">{formattedToday}</h2>
-          <p className="hero-subtitle">Waktu acuan dicatat oleh server &middot; Batas telat 08:15 WIB</p>
-        </div>
-        <div className="clock-display">
-          {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-        </div>
-      </section>
+      {!isSpv && (
+        <section className="hero-card">
+          <div>
+            <h2 className="hero-title">{formattedToday}</h2>
+            <p className="hero-subtitle">Waktu acuan dicatat oleh server &middot; Batas telat 08:15 WIB</p>
+          </div>
+          <div className="clock-display">
+            {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+          </div>
+        </section>
+      )}
 
       {feedback.message && <div className="alert success">{feedback.message}</div>}
       {feedback.error && <div className="alert error">{feedback.error}</div>}
       {cameraError && <div className="alert error">{cameraError}</div>}
 
-      <div className="dashboard-grid">
-        <section className="panel">
+      <div className={`dashboard-grid ${isSpv ? 'spv-attendance-grid' : ''}`}>
+        <section className={`panel ${isSpv ? 'spv-camera-card' : ''}`}>
           <div className="panel-header">
             <div>
-              <h2 className="panel-title">1. Verifikasi Wajah &amp; Liveness</h2>
-              <p className="panel-subtitle">Izinkan kamera untuk menangkap wajah atau gunakan prosedur alternatif.</p>
+              <h2 className="panel-title">{isSpv ? 'Verifikasi kehadiran' : '1. Verifikasi Wajah & Liveness'}</h2>
+              <p className="panel-subtitle">
+                {isSpv
+                  ? 'Pastikan wajah terlihat jelas berada di dalam bingkai.'
+                  : 'Izinkan kamera untuk menangkap wajah atau gunakan prosedur alternatif.'}
+              </p>
             </div>
-            <span className={`status-badge status-${today.status || 'not_checked_in'}`}>
+            {!isSpv && <span className={`status-badge status-${today.status || 'not_checked_in'}`}>
               {attendanceStatusLabel(today.status)}
-            </span>
+            </span>}
           </div>
 
           <div
+            className={isSpv ? 'spv-camera-stage' : ''}
             style={{
               position: 'relative',
               background: '#0f172a',
@@ -261,10 +276,10 @@ const FaceAttendance = () => {
                   <div
                     style={{
                       position: 'absolute',
-                      width: '170px',
-                      height: '210px',
+                      width: isSpv ? '125px' : '170px',
+                      height: isSpv ? '155px' : '210px',
                       border: '2px dashed rgba(34, 211, 238, 0.85)',
-                      borderRadius: '50%',
+                      borderRadius: isSpv ? '10px' : '50%',
                       pointerEvents: 'none',
                     }}
                   />
@@ -288,17 +303,23 @@ const FaceAttendance = () => {
                 </small>
               </div>
             )}
+            {isSpv && cameraActive && (
+              <>
+                <span className="spv-camera-live-label">● LIVE CAMERA</span>
+                <span className="spv-camera-device-label">HD &middot; Kamera depan</span>
+              </>
+            )}
           </div>
           <canvas ref={canvasRef} style={{ display: 'none' }} />
 
           <div className="attendance-actions" style={{ marginBottom: '1rem' }}>
             {!cameraActive ? (
               <button type="button" className="btn-primary" onClick={startCamera} disabled={saving || (hasClockIn && hasClockOut)}>
-                {capturedImage ? 'Ulangi Verifikasi Kamera' : 'Aktifkan Kamera'}
+                {capturedImage ? (isSpv ? 'Ulangi verifikasi' : 'Ulangi Verifikasi Kamera') : 'Aktifkan Kamera'}
               </button>
             ) : (
               <button type="button" className="btn-primary" onClick={captureAndVerifyFace} disabled={!videoReady}>
-                {videoReady ? 'Tangkap Wajah & Verifikasi Liveness' : 'Menyiapkan Kamera...'}
+                {videoReady ? (isSpv ? 'Verifikasi wajah' : 'Tangkap Wajah & Verifikasi Liveness') : 'Menyiapkan Kamera...'}
               </button>
             )}
             <button
@@ -313,34 +334,49 @@ const FaceAttendance = () => {
               }}
               disabled={saving || (hasClockIn && hasClockOut)}
             >
-              {useAlternative ? 'Kembali ke Kamera' : 'Prosedur Alternatif (Kendala Kamera)'}
+              {useAlternative ? 'Kembali ke Kamera' : isSpv ? 'Gunakan prosedur alternatif' : 'Prosedur Alternatif (Kendala Kamera)'}
             </button>
           </div>
 
-          {livenessVerified && (
+          {isSpv && (
+            <div className="spv-liveness-row">
+              <span className={livenessVerified ? 'verified' : ''}>{livenessVerified ? '✓' : '•'}</span>
+              <div>
+                <strong>Deteksi keaslian wajah</strong>
+                <small>{livenessVerified ? 'Keaslian terverifikasi · liveness siap digunakan' : 'Aktifkan kamera untuk memulai verifikasi'}</small>
+              </div>
+              {livenessVerified && <b>Siap absen</b>}
+            </div>
+          )}
+
+          {livenessVerified && !isSpv && (
             <div className="alert success" style={{ marginBottom: '1rem' }}>
               Verifikasi wajah &amp; keaslian pengguna (liveness) berhasil. Silakan klik Clock In atau Clock Out.
             </div>
           )}
 
-          <label className="notes-label" htmlFor="face-notes">Catatan (opsional)</label>
-          <textarea
-            id="face-notes"
-            className="notes-input"
-            rows="2"
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder={useAlternative ? 'Jelaskan kendala kamera / keterangan kehadiran' : 'Contoh: Hadir WFO'}
-          />
+          {!isSpv && (
+            <>
+              <label className="notes-label" htmlFor="face-notes">Catatan (opsional)</label>
+              <textarea
+                id="face-notes"
+                className="notes-input"
+                rows="2"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder={useAlternative ? 'Jelaskan kendala kamera / keterangan kehadiran' : 'Contoh: Hadir WFO'}
+              />
+            </>
+          )}
 
-          <div className="attendance-actions" style={{ marginTop: '1rem' }}>
+          <div className={`attendance-actions ${isSpv ? 'spv-clock-actions' : ''}`} style={{ marginTop: '1rem' }}>
             <button
               type="button"
               className="btn-primary"
               disabled={loading || saving || hasClockIn || !readyForSubmit}
               onClick={() => submitClock('in')}
             >
-              {hasClockIn ? `Sudah Clock In (${today.clockIn})` : 'Clock In'}
+              {hasClockIn ? `Sudah Clock In (${today.clockIn})` : isSpv ? 'Clock In sekarang' : 'Clock In'}
             </button>
             <button
               type="button"
@@ -348,40 +384,73 @@ const FaceAttendance = () => {
               disabled={loading || saving || !hasClockIn || hasClockOut || !readyForSubmit}
               onClick={() => submitClock('out')}
             >
-              {hasClockOut ? `Sudah Clock Out (${today.clockOut})` : 'Clock Out'}
+              {hasClockOut ? `Sudah Clock Out (${today.clockOut})` : isSpv ? 'Clock Out sekarang' : 'Clock Out'}
             </button>
           </div>
         </section>
 
-        <aside className="panel">
-          <div className="panel-header">
-            <div>
-              <h2 className="panel-title">Status Absensi Hari Ini</h2>
-              <p className="panel-subtitle">Ringkasan catatan hari ini</p>
+        {isSpv ? (
+          <aside className="spv-attendance-side">
+            <section className="spv-safe-card">
+              <h2>Verifikasi aman, tanpa sentuhan</h2>
+              <ol className="spv-attendance-steps">
+                <li><b>Posisikan wajah</b><span>Lihat lurus ke kamera, tanpa riasan berlebihan.</span></li>
+                <li><b>Kedipkan mata</b><span>Keaslian terdeteksi secara otomatis.</span></li>
+                <li><b>Konfirmasi absensi</b><span>Tekan Clock Out untuk mengakhiri.</span></li>
+              </ol>
+            </section>
+
+            <section className="spv-location-card">
+              <div className="spv-location-title"><span>⌖</span> Lokasi sesuai area kantor</div>
+              <small>Kantor Pusat &middot; Jakarta Selatan</small>
+              <div className="spv-location-footer">
+                <b>Dalam radius 50 m</b>
+                <span>Akurasi GPS &plusmn;5 m</span>
+              </div>
+            </section>
+
+            <section className="spv-workspace-card spv-attendance-workspace">
+              <h2 className="spv-card-title">Ruang kerja supervisor</h2>
+              <p className="spv-card-subtitle">Fokus pada tim, bukan administrasi organisasi.</p>
+              <ul className="spv-checklist">
+                <li>Pantau kehadiran anggota tim</li>
+                <li>Tinjau cuti dan izin pengajuan</li>
+                <li>Unduh rekap kehadiran tim</li>
+                <li>Data master karyawan dikelola HRD</li>
+              </ul>
+            </section>
+          </aside>
+        ) : (
+          <aside className="panel">
+            <div className="panel-header">
+              <div>
+                <h2 className="panel-title">Status Absensi Hari Ini</h2>
+                <p className="panel-subtitle">Ringkasan catatan hari ini</p>
+              </div>
             </div>
-          </div>
-          <div className="detail-grid">
-            <div className="detail-item">
-              <span>Status</span>
-              <strong>{attendanceStatusLabel(today.status)}</strong>
+            <div className="detail-grid">
+              <div className="detail-item">
+                <span>Status</span>
+                <strong>{attendanceStatusLabel(today.status)}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Metode</span>
+                <strong>{today.method ? today.method.toUpperCase() : '-'}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Clock In</span>
+                <strong>{today.clockIn ? `${today.clockIn} WIB` : '-'}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Clock Out</span>
+                <strong>{today.clockOut ? `${today.clockOut} WIB` : '-'}</strong>
+              </div>
             </div>
-            <div className="detail-item">
-              <span>Metode</span>
-              <strong>{today.method ? today.method.toUpperCase() : '-'}</strong>
+            <div className="approval-note">
+              Data biometrik tidak disimpan secara terbuka. Jika kamera mengalami kendala, gunakan tombol Prosedur Alternatif.
             </div>
-            <div className="detail-item">
-              <span>Clock In</span>
-              <strong>{today.clockIn ? `${today.clockIn} WIB` : '-'}</strong>
-            </div>
-            <div className="detail-item">
-              <span>Clock Out</span>
-              <strong>{today.clockOut ? `${today.clockOut} WIB` : '-'}</strong>
-            </div>
-          </div>
-          <div className="approval-note">
-            Data biometrik tidak disimpan secara terbuka. Jika kamera mengalami kendala, gunakan tombol Prosedur Alternatif.
-          </div>
-        </aside>
+          </aside>
+        )}
       </div>
     </div>
   );

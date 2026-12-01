@@ -32,6 +32,7 @@ const Sidebar = () => {
   const { user } = useAuth();
   const role = user?.role;
   const [pendingCount, setPendingCount] = useState(0);
+  const [spvPendingCount, setSpvPendingCount] = useState(0);
   const [hrdBadges, setHrdBadges] = useState({ cuti: 0, sakit: 0 });
 
   useEffect(() => {
@@ -60,6 +61,13 @@ const Sidebar = () => {
       return () => window.removeEventListener('hrd-counts-updated', fetchHrdCounts);
     }
 
+    if (role === 'spv') {
+      api.getSpvDashboard()
+        .then((res) => setSpvPendingCount(res.data?.stats?.pendingLeaves || 0))
+        .catch(() => {});
+      return undefined;
+    }
+
     return undefined;
   }, [role]);
 
@@ -72,13 +80,11 @@ const Sidebar = () => {
   ];
 
   const spvMenu = [
-    { to: '/', label: 'Dashboard SPV', icon: 'home', end: true },
-    { to: '/data-tim', label: 'Data tim', icon: 'user' },
-    { to: '/monitoring-absensi', label: 'Monitoring absensi', icon: 'face' },
-    { to: '/riwayat-kehadiran', label: 'Riwayat kehadiran', icon: 'chart' },
-    { to: '/pengajuan-cuti-tim', label: 'Pengajuan cuti', icon: 'calendar' },
-    { to: '/izin-sakit-tim', label: 'Izin sakit', icon: 'calendar' },
-    { to: '/laporan-tim', label: 'Laporan tim', icon: 'chart' },
+    { to: '/', label: 'Ringkasan tim', icon: 'home', end: true },
+    { to: '/absensi-saya', label: 'Absensi saya', icon: 'face' },
+    { to: '/data-tim', label: 'Anggota tim', icon: 'user' },
+    { to: '/pengajuan-cuti-tim', label: 'Persetujuan tim', icon: 'calendar', badge: spvPendingCount },
+    { to: '/riwayat-kehadiran', label: 'Rekap kehadiran tim', icon: 'chart' },
   ];
 
   const hrdMenu = [
@@ -94,6 +100,11 @@ const Sidebar = () => {
         { to: '/hrd/pengaturan', label: 'Pengaturan', icon: 'settings' },
         { to: '/bantuan', label: 'Pusat bantuan', icon: 'help' },
       ]
+    : role === 'spv'
+      ? [
+          { to: '/profil', label: 'Pengaturan', icon: 'settings' },
+          { to: '/bantuan', label: 'Pusat bantuan', icon: 'help' },
+        ]
     : [
         { to: '/informasi', label: 'Informasi', icon: 'info' },
         ...(role === 'spv' ? [{ to: '/profil', label: 'Profil saya', icon: 'user' }] : []),

@@ -92,6 +92,17 @@ export const api = {
 
   // SPV API
   getSpvDashboard: () => request('/spv/dashboard'),
+  getSpvSelfAttendance: () => request('/spv/attendance/self'),
+  clockInSpv: (payload) =>
+    request('/spv/attendance/self/clock-in', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  clockOutSpv: (payload) =>
+    request('/spv/attendance/self/clock-out', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getSpvTeam: () => request('/spv/team'),
   getSpvAttendanceToday: () => request('/spv/attendance/today'),
   getSpvAttendanceHistory: (params) => request(`/spv/attendance/history${buildQuery(params)}`),

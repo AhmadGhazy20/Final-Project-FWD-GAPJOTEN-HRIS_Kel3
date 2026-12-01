@@ -14,10 +14,11 @@ const routeTitles = {
   '/informasi': 'Informasi perusahaan',
   '/profil': 'Profil saya',
   '/bantuan': 'Pusat bantuan',
-  '/data-tim': 'Data tim',
+  '/data-tim': 'Anggota tim',
+  '/absensi-saya': 'Absensi saya',
   '/monitoring-absensi': 'Monitoring absensi',
   '/riwayat-kehadiran': 'Riwayat kehadiran',
-  '/pengajuan-cuti-tim': 'Pengajuan cuti tim',
+  '/pengajuan-cuti-tim': 'Cuti & izin tim',
   '/izin-sakit-tim': 'Izin sakit tim',
   '/laporan-tim': 'Laporan tim',
   '/hrd/karyawan': 'Data karyawan',
@@ -110,7 +111,7 @@ const Navbar = () => {
   };
 
   const pageTitle = location.pathname === '/' && user?.role === 'spv'
-    ? 'Dashboard SPV'
+    ? 'Ringkasan tim'
     : location.pathname === '/' && isHrd
       ? 'Dashboard'
       : routeTitles[location.pathname] || 'Portal HRIS';
@@ -133,15 +134,13 @@ const Navbar = () => {
 
     if (user?.role === 'spv') {
       return [
-        { label: 'Dashboard SPV', to: '/' },
-        { label: 'Data tim', to: '/data-tim' },
-        { label: 'Monitoring absensi', to: '/monitoring-absensi' },
-        { label: 'Riwayat kehadiran', to: '/riwayat-kehadiran' },
-        { label: 'Pengajuan cuti tim', to: '/pengajuan-cuti-tim' },
-        { label: 'Izin sakit tim', to: '/izin-sakit-tim' },
+        { label: 'Ringkasan tim', to: '/' },
+        { label: 'Absensi saya', to: '/absensi-saya' },
+        { label: 'Anggota tim', to: '/data-tim' },
+        { label: 'Persetujuan tim', to: '/pengajuan-cuti-tim' },
+        { label: 'Rekap kehadiran tim', to: '/riwayat-kehadiran' },
         { label: 'Laporan tim', to: '/laporan-tim' },
         { label: 'Informasi', to: '/informasi' },
-        { label: 'Profil saya', to: '/profil' },
       ];
     }
 
