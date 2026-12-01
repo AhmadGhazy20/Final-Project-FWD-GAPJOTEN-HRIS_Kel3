@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api.js';
 import { useAuth } from '../hooks/useAuth.js';
-import { attendanceStatusLabel } from '../utils/formatters.js';
+import { extractFaceDescriptor, loadFaceModels } from '../utils/faceSignature.js';
+import { attendanceStatusLabel, formatDateTime } from '../utils/formatters.js';
 
 const FaceAttendance = () => {
   const videoRef = useRef(null);
@@ -12,11 +13,15 @@ const FaceAttendance = () => {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [verifying, setVerifying] = useState(false);
+  const [modelsReady, setModelsReady] = useState(false);
 
   const [cameraActive, setCameraActive] = useState(false);
   const [videoReady, setVideoReady] = useState(false);
   const [cameraError, setCameraError] = useState('');
   const [capturedImage, setCapturedImage] = useState('');
+  const [faceSignature, setFaceSignature] = useState('');
+  const [matchResult, setMatchResult] = useState(null);
   const [livenessVerified, setLivenessVerified] = useState(false);
   const [useAlternative, setUseAlternative] = useState(false);
   const [notes, setNotes] = useState('');
@@ -49,6 +54,9 @@ const FaceAttendance = () => {
 
   useEffect(() => {
     loadAttendance();
+    loadFaceModels()
+      .then(() => setModelsReady(true))
+      .catch(() => {});
     const timer = setInterval(() => setNow(new Date()), 15000);
 
     return () => {
@@ -57,9 +65,8 @@ const FaceAttendance = () => {
     };
   }, [isSpv]);
 
-  // Attach active MediaStream after <video> is mounted in DOM
   useEffect(() => {
-    if (!cameraActive || !videoRef.current || !streamRef.current) return;
+    if (!cameraActive || !videoRef.current || !streamRef.current) return undefined;
 
     const video = videoRef.current;
     video.srcObject = streamRef.current;
@@ -85,6 +92,8 @@ const FaceAttendance = () => {
     setCameraError('');
     setFeedback({ message: '', error: '' });
     setCapturedImage('');
+    setFaceSignature('');
+    setMatchResult(null);
     setLivenessVerified(false);
     setUseAlternative(false);
 
@@ -102,7 +111,6 @@ const FaceAttendance = () => {
           audio: false,
         });
       } catch {
-        // Fallback if device webcam rejects ideal/facingMode constraints
         stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
       }
 
@@ -122,7 +130,7 @@ const FaceAttendance = () => {
     }
   };
 
-  const captureAndVerifyFace = () => {
+  const captureAndVerifyFace = async () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || video.videoWidth === 0 || video.videoHeight === 0) {
@@ -139,9 +147,33 @@ const FaceAttendance = () => {
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     ctx.restore();
 
-    setCapturedImage(canvas.toDataURL('image/jpeg', 0.88));
-    setLivenessVerified(true);
+    const preview = canvas.toDataURL('image/jpeg', 0.88);
+    setCapturedImage(preview);
     stopCamera();
+
+    setVerifying(true);
+    setFeedback({ message: '', error: '' });
+    setMatchResult(null);
+    setLivenessVerified(false);
+    setFaceSignature('');
+
+    try {
+      const { signature } = await extractFaceDescriptor(canvas);
+      setModelsReady(true);
+      setFaceSignature(signature);
+
+      const res = isSpv
+        ? await api.verifySpvFace({ face_signature: signature })
+        : await api.verifyKaryawanFace({ face_signature: signature });
+      setMatchResult(res.data || { matched: true, message: res.message });
+      setLivenessVerified(true);
+    } catch (err) {
+      setMatchResult({ matched: false, message: err.message });
+      setLivenessVerified(false);
+      setFeedback({ message: '', error: err.message || 'Verifikasi wajah tidak cocok.' });
+    } finally {
+      setVerifying(false);
+    }
   };
 
   const submitClock = async (action) => {
@@ -151,8 +183,8 @@ const FaceAttendance = () => {
     const method = useAlternative ? 'manual' : 'face';
     const livenessPassed = method === 'face' ? livenessVerified : false;
 
-    if (method === 'face' && !livenessPassed) {
-      setFeedback({ message: '', error: 'Silakan aktifkan kamera dan lakukan verifikasi wajah terlebih dahulu.' });
+    if (method === 'face' && (!livenessPassed || !faceSignature)) {
+      setFeedback({ message: '', error: 'Silakan aktifkan kamera dan selesaikan pencocokan wajah terlebih dahulu.' });
       setSaving(false);
       return;
     }
@@ -161,6 +193,7 @@ const FaceAttendance = () => {
       const payload = {
         method,
         liveness_passed: livenessPassed,
+        ...(method === 'face' ? { face_signature: faceSignature } : {}),
         notes: notes || null,
       };
       const res = action === 'in'
@@ -170,6 +203,8 @@ const FaceAttendance = () => {
       setFeedback({ message: res.message, error: '' });
       setNotes('');
       setCapturedImage('');
+      setFaceSignature('');
+      setMatchResult(null);
       setLivenessVerified(false);
       await loadAttendance();
     } catch (err) {
@@ -180,6 +215,8 @@ const FaceAttendance = () => {
   };
 
   const today = data?.today || {};
+  const faceReg = data?.faceRegistration || {};
+  const allowAlternative = data?.settings?.allowAlternativeAttendance ?? true;
   const hasClockIn = Boolean(today.clockIn);
   const hasClockOut = Boolean(today.clockOut);
   const readyForSubmit = useAlternative || livenessVerified;
@@ -199,7 +236,7 @@ const FaceAttendance = () => {
           <p className="page-subtitle">
             {isSpv
               ? 'Mulai hari produktif Anda dengan absensi yang aman dan mudah.'
-              : 'Verifikasi wajah melalui kamera perangkat sebelum melakukan Clock In atau Clock Out.'}
+              : 'Verifikasi wajah melalui kamera perangkat dan pencocokan dengan data Face Registration HRD sebelum Clock In / Clock Out.'}
           </p>
         </div>
         {isSpv && <span className="spv-camera-ready-pill"><span /> Kamera siap</span>}
@@ -229,12 +266,16 @@ const FaceAttendance = () => {
               <p className="panel-subtitle">
                 {isSpv
                   ? 'Pastikan wajah terlihat jelas berada di dalam bingkai.'
-                  : 'Izinkan kamera untuk menangkap wajah atau gunakan prosedur alternatif.'}
+                  : hasClockIn && hasClockOut
+                    ? 'Absensi Clock In dan Clock Out hari ini sudah lengkap.'
+                    : 'Izinkan kamera untuk menangkap wajah dan mencocokkan dengan data HRD.'}
               </p>
             </div>
-            {!isSpv && <span className={`status-badge status-${today.status || 'not_checked_in'}`}>
-              {attendanceStatusLabel(today.status)}
-            </span>}
+            {!isSpv && (
+              <span className={`status-badge status-${today.status || 'not_checked_in'}`}>
+                {attendanceStatusLabel(today.status)}
+              </span>
+            )}
           </div>
 
           <div
@@ -299,7 +340,7 @@ const FaceAttendance = () => {
                 <small>
                   {useAlternative
                     ? 'Anda dapat langsung melakukan Clock In / Clock Out dengan menyertakan catatan kendala.'
-                    : 'Klik "Aktifkan Kamera" di bawah untuk memulai verifikasi wajah.'}
+                    : 'Klik "Aktifkan Kamera" di bawah untuk memulai verifikasi dan pencocokan wajah.'}
                 </small>
               </div>
             )}
@@ -314,12 +355,17 @@ const FaceAttendance = () => {
 
           <div className="attendance-actions" style={{ marginBottom: '1rem' }}>
             {!cameraActive ? (
-              <button type="button" className="btn-primary" onClick={startCamera} disabled={saving || (hasClockIn && hasClockOut)}>
+              <button
+                type="button"
+                className="btn-primary"
+                onClick={startCamera}
+                disabled={saving || verifying || (hasClockIn && hasClockOut)}
+              >
                 {capturedImage ? (isSpv ? 'Ulangi verifikasi' : 'Ulangi Verifikasi Kamera') : 'Aktifkan Kamera'}
               </button>
             ) : (
-              <button type="button" className="btn-primary" onClick={captureAndVerifyFace} disabled={!videoReady}>
-                {videoReady ? (isSpv ? 'Verifikasi wajah' : 'Tangkap Wajah & Verifikasi Liveness') : 'Menyiapkan Kamera...'}
+              <button type="button" className="btn-primary" onClick={captureAndVerifyFace} disabled={!videoReady || verifying}>
+                {verifying ? 'Mencocokkan Wajah...' : videoReady ? (isSpv ? 'Verifikasi wajah' : 'Tangkap Wajah & Cocokkan') : 'Menyiapkan Kamera...'}
               </button>
             )}
             <button
@@ -329,29 +375,41 @@ const FaceAttendance = () => {
                 stopCamera();
                 setCameraError('');
                 setCapturedImage('');
+                setFaceSignature('');
+                setMatchResult(null);
                 setUseAlternative((prev) => !prev);
                 setLivenessVerified(false);
               }}
-              disabled={saving || (hasClockIn && hasClockOut)}
+              disabled={saving || verifying || !allowAlternative || (hasClockIn && hasClockOut)}
             >
               {useAlternative ? 'Kembali ke Kamera' : isSpv ? 'Gunakan prosedur alternatif' : 'Prosedur Alternatif (Kendala Kamera)'}
             </button>
           </div>
+
+          {!modelsReady && !useAlternative && (
+            <div className="approval-note" style={{ marginBottom: '0.75rem' }}>
+              Memuat model AI pengenalan wajah...
+            </div>
+          )}
 
           {isSpv && (
             <div className="spv-liveness-row">
               <span className={livenessVerified ? 'verified' : ''}>{livenessVerified ? '✓' : '•'}</span>
               <div>
                 <strong>Deteksi keaslian wajah</strong>
-                <small>{livenessVerified ? 'Keaslian terverifikasi · liveness siap digunakan' : 'Aktifkan kamera untuk memulai verifikasi'}</small>
+                <small>
+                  {livenessVerified
+                    ? (matchResult?.message || 'Keaslian terverifikasi · liveness siap digunakan')
+                    : 'Aktifkan kamera untuk memulai verifikasi'}
+                </small>
               </div>
               {livenessVerified && <b>Siap absen</b>}
             </div>
           )}
 
-          {livenessVerified && !isSpv && (
+          {livenessVerified && !isSpv && matchResult && (
             <div className="alert success" style={{ marginBottom: '1rem' }}>
-              Verifikasi wajah &amp; keaslian pengguna (liveness) berhasil. Silakan klik Clock In atau Clock Out.
+              {matchResult.message || 'Verifikasi wajah & keaslian pengguna (liveness) berhasil.'}
             </div>
           )}
 
@@ -373,7 +431,7 @@ const FaceAttendance = () => {
             <button
               type="button"
               className="btn-primary"
-              disabled={loading || saving || hasClockIn || !readyForSubmit}
+              disabled={loading || saving || verifying || hasClockIn || !readyForSubmit}
               onClick={() => submitClock('in')}
             >
               {hasClockIn ? `Sudah Clock In (${today.clockIn})` : isSpv ? 'Clock In sekarang' : 'Clock In'}
@@ -381,7 +439,7 @@ const FaceAttendance = () => {
             <button
               type="button"
               className="btn-secondary"
-              disabled={loading || saving || !hasClockIn || hasClockOut || !readyForSubmit}
+              disabled={loading || saving || verifying || !hasClockIn || hasClockOut || !readyForSubmit}
               onClick={() => submitClock('out')}
             >
               {hasClockOut ? `Sudah Clock Out (${today.clockOut})` : isSpv ? 'Clock Out sekarang' : 'Clock Out'}
@@ -425,7 +483,7 @@ const FaceAttendance = () => {
             <div className="panel-header">
               <div>
                 <h2 className="panel-title">Status Absensi Hari Ini</h2>
-                <p className="panel-subtitle">Ringkasan catatan hari ini</p>
+                <p className="panel-subtitle">Ringkasan catatan hari ini &amp; status biometrik</p>
               </div>
             </div>
             <div className="detail-grid">
@@ -445,7 +503,24 @@ const FaceAttendance = () => {
                 <span>Clock Out</span>
                 <strong>{today.clockOut ? `${today.clockOut} WIB` : '-'}</strong>
               </div>
+              <div className="detail-item">
+                <span>Registrasi Wajah HRD</span>
+                <strong>{faceReg.isRegistered ? 'Terdaftar' : 'Belum Terdaftar'}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Skor Kecocokan Terakhir</span>
+                <strong>
+                  {matchResult?.score !== null && matchResult?.score !== undefined
+                    ? `${matchResult.score}%`
+                    : '-'}
+                </strong>
+              </div>
             </div>
+            {faceReg.consentAt && (
+              <div className="approval-note">
+                Data wajah didaftarkan oleh HRD pada {formatDateTime(faceReg.consentAt)}.
+              </div>
+            )}
             <div className="approval-note">
               Data biometrik tidak disimpan secara terbuka. Jika kamera mengalami kendala, gunakan tombol Prosedur Alternatif.
             </div>

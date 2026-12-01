@@ -1,22 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
+import { extractFaceDescriptor, loadFaceModels } from '../utils/faceSignature.js';
 import { formatDate, formatDateTime } from '../utils/formatters.js';
-
-function computeCanvasSignature(canvas) {
-  const sampleCanvas = document.createElement('canvas');
-  sampleCanvas.width = 16;
-  sampleCanvas.height = 16;
-  const ctx = sampleCanvas.getContext('2d');
-  ctx.drawImage(canvas, 0, 0, 16, 16);
-  const { data } = ctx.getImageData(0, 0, 16, 16);
-  const vector = [];
-  for (let i = 0; i < data.length; i += 16) {
-    const lum = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
-    vector.push(lum);
-  }
-  return `gapjoten-face-v1:${vector.join(',')}`;
-}
 
 const HrdFaceRegistration = () => {
   const [searchParams] = useSearchParams();
@@ -26,6 +12,8 @@ const HrdFaceRegistration = () => {
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [modelsReady, setModelsReady] = useState(false);
   const [items, setItems] = useState([]);
   const [retentionDays, setRetentionDays] = useState(365);
 
@@ -36,6 +24,7 @@ const HrdFaceRegistration = () => {
   const [cameraError, setCameraError] = useState('');
   const [previewImage, setPreviewImage] = useState('');
   const [faceSignature, setFaceSignature] = useState('');
+  const [detectionConfidence, setDetectionConfidence] = useState(null);
   const [livenessVerified, setLivenessVerified] = useState(false);
   const [notes, setNotes] = useState('');
   const [feedback, setFeedback] = useState({ message: '', error: '' });
@@ -76,6 +65,9 @@ const HrdFaceRegistration = () => {
 
   useEffect(() => {
     loadRegistrations();
+    loadFaceModels()
+      .then(() => setModelsReady(true))
+      .catch(() => {});
     return () => stopCamera();
   }, []);
 
@@ -133,7 +125,7 @@ const HrdFaceRegistration = () => {
     }
   };
 
-  const captureFromCamera = () => {
+  const captureFromCamera = async () => {
     const video = videoRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas || video.videoWidth === 0 || video.videoHeight === 0) {
@@ -151,9 +143,24 @@ const HrdFaceRegistration = () => {
     ctx.restore();
 
     setPreviewImage(canvas.toDataURL('image/jpeg', 0.85));
-    setFaceSignature(computeCanvasSignature(canvas));
-    setLivenessVerified(true);
     stopCamera();
+    setExtracting(true);
+    setCameraError('');
+    setFaceSignature('');
+    setLivenessVerified(false);
+    setDetectionConfidence(null);
+
+    try {
+      const { signature, confidence } = await extractFaceDescriptor(canvas);
+      setModelsReady(true);
+      setFaceSignature(signature);
+      setDetectionConfidence(confidence);
+      setLivenessVerified(true);
+    } catch (err) {
+      setCameraError(err.message || 'Gagal mengekstrak fitur wajah.');
+    } finally {
+      setExtracting(false);
+    }
   };
 
   const handlePhotoUpload = (e) => {
@@ -162,19 +169,33 @@ const HrdFaceRegistration = () => {
     stopCamera();
     setCameraError('');
     setFeedback({ message: '', error: '' });
+    setFaceSignature('');
+    setLivenessVerified(false);
+    setDetectionConfidence(null);
 
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
-    img.onload = () => {
+    img.onload = async () => {
       const canvas = canvasRef.current;
       canvas.width = 480;
       canvas.height = 360;
       const ctx = canvas.getContext('2d');
       ctx.drawImage(img, 0, 0, 480, 360);
       setPreviewImage(canvas.toDataURL('image/jpeg', 0.85));
-      setFaceSignature(computeCanvasSignature(canvas));
-      setLivenessVerified(true);
       URL.revokeObjectURL(objectUrl);
+
+      setExtracting(true);
+      try {
+        const { signature, confidence } = await extractFaceDescriptor(canvas);
+        setModelsReady(true);
+        setFaceSignature(signature);
+        setDetectionConfidence(confidence);
+        setLivenessVerified(true);
+      } catch (err) {
+        setCameraError(err.message || 'Wajah tidak terdeteksi pada foto yang diunggah.');
+      } finally {
+        setExtracting(false);
+      }
     };
     img.src = objectUrl;
   };
@@ -364,24 +385,36 @@ const HrdFaceRegistration = () => {
 
             <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
               {!cameraActive ? (
-                <button type="button" className="btn-primary" onClick={startCamera}>
+                <button type="button" className="btn-primary" onClick={startCamera} disabled={extracting}>
                   {previewImage ? 'Ulangi Kamera' : 'Aktifkan Kamera'}
                 </button>
               ) : (
-                <button type="button" className="btn-primary" onClick={captureFromCamera} disabled={!videoReady}>
-                  {videoReady ? 'Tangkap Wajah & Verifikasi' : 'Menyiapkan...'}
+                <button type="button" className="btn-primary" onClick={captureFromCamera} disabled={!videoReady || extracting}>
+                  {extracting ? 'Mengekstrak Wajah AI...' : videoReady ? 'Tangkap Wajah & Verifikasi' : 'Menyiapkan...'}
                 </button>
               )}
 
-              <label className="btn-secondary" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center' }}>
+              <label className="btn-secondary" style={{ cursor: extracting ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center' }}>
                 Unggah Foto Wajah
-                <input type="file" accept="image/png,image/jpeg" onChange={handlePhotoUpload} style={{ display: 'none' }} />
+                <input type="file" accept="image/png,image/jpeg" onChange={handlePhotoUpload} disabled={extracting} style={{ display: 'none' }} />
               </label>
             </div>
 
+            {!modelsReady && (
+              <div className="approval-note" style={{ marginBottom: 0 }}>
+                Model AI Face Recognition sedang disiapkan di latar belakang...
+              </div>
+            )}
+
+            {extracting && (
+              <div className="approval-note" style={{ marginBottom: 0 }}>
+                Mendeteksi landmark wajah dan menghitung descriptor biometrik 128-dimensi...
+              </div>
+            )}
+
             {livenessVerified && (
               <div className="alert success" style={{ marginBottom: 0 }}>
-                Sampel wajah &amp; verifikasi keaslian siap disimpan secara terenkripsi.
+                Wajah terdeteksi (kepercayaan {detectionConfidence ?? 95}%) &amp; descriptor biometrik 128-D siap disimpan secara terenkripsi.
               </div>
             )}
 

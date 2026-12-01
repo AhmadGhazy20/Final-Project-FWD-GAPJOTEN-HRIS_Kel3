@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
@@ -13,6 +14,7 @@ class KaryawanController extends Controller
 {
     private const WORK_START = '08:00';
     private const LATE_TOLERANCE_MINUTES = 15;
+    private const FACE_MATCH_THRESHOLD = 60.0;
 
     public function dashboard(Request $request): JsonResponse
     {
@@ -179,16 +181,55 @@ class KaryawanController extends Controller
             ->map(fn ($row) => $this->formatAttendance($row))
             ->values();
 
+        $faceReg = DB::table('face_registrations')
+            ->where('employee_id', $employee->id)
+            ->where('status', 'active')
+            ->first(['consent_at', 'retention_until']);
+
         return response()->json([
             'success' => true,
             'data' => [
                 'today' => $this->formatAttendance($today),
                 'history' => $history,
+                'faceRegistration' => [
+                    'isRegistered' => $faceReg !== null,
+                    'consentAt' => $faceReg?->consent_at,
+                    'retentionUntil' => $faceReg?->retention_until,
+                ],
                 'settings' => [
                     'workStart' => $this->workStartSetting(),
                     'lateToleranceMinutes' => $this->lateToleranceSetting(),
+                    'allowAlternativeAttendance' => $this->allowAlternativeAttendanceSetting(),
                 ],
             ],
+        ]);
+    }
+
+    public function verifyFace(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'face_signature' => ['required', 'string', 'min:12', 'max:20000'],
+        ]);
+
+        $employee = $this->karyawanProfile($request);
+        if ($employee === null) {
+            return $this->missingEmployeeResponse();
+        }
+
+        $verification = $this->verifyFaceAgainstRegistration($employee->id, $data['face_signature']);
+
+        if (! $verification['matched']) {
+            return response()->json([
+                'success' => false,
+                'message' => $verification['message'],
+                'data' => $verification,
+            ], 422);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $verification['message'],
+            'data' => $verification,
         ]);
     }
 
@@ -197,6 +238,7 @@ class KaryawanController extends Controller
         $data = $request->validate([
             'method' => ['sometimes', 'string', 'in:face,manual'],
             'liveness_passed' => ['sometimes', 'boolean'],
+            'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -208,11 +250,30 @@ class KaryawanController extends Controller
         $method = $data['method'] ?? 'face';
         $livenessPassed = (bool) ($data['liveness_passed'] ?? ($method === 'face'));
 
+        if ($method === 'manual' && ! $this->allowAlternativeAttendanceSetting()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Prosedur absensi alternatif sedang dinonaktifkan oleh HRD.',
+            ], 422);
+        }
+
         if ($method === 'face' && ! $livenessPassed) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verifikasi keaslian wajah (liveness) gagal. Silakan ulangi atau gunakan prosedur alternatif.',
             ], 422);
+        }
+
+        $faceVerification = null;
+        if ($method === 'face') {
+            $faceVerification = $this->verifyFaceAgainstRegistration($employee->id, $data['face_signature'] ?? null);
+            if (! $faceVerification['matched']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $faceVerification['message'],
+                    'data' => $faceVerification,
+                ], 422);
+            }
         }
 
         $todayDate = now()->toDateString();
@@ -263,7 +324,9 @@ class KaryawanController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Clock In berhasil dicatat oleh server.',
-            'data' => $this->formatAttendance($saved),
+            'data' => array_merge($this->formatAttendance($saved), [
+                'faceMatchScore' => $faceVerification['score'] ?? null,
+            ]),
         ], 201);
     }
 
@@ -272,6 +335,7 @@ class KaryawanController extends Controller
         $data = $request->validate([
             'method' => ['sometimes', 'string', 'in:face,manual'],
             'liveness_passed' => ['sometimes', 'boolean'],
+            'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
         ]);
 
@@ -283,11 +347,30 @@ class KaryawanController extends Controller
         $method = $data['method'] ?? 'face';
         $livenessPassed = (bool) ($data['liveness_passed'] ?? ($method === 'face'));
 
+        if ($method === 'manual' && ! $this->allowAlternativeAttendanceSetting()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Prosedur absensi alternatif sedang dinonaktifkan oleh HRD.',
+            ], 422);
+        }
+
         if ($method === 'face' && ! $livenessPassed) {
             return response()->json([
                 'success' => false,
                 'message' => 'Verifikasi keaslian wajah (liveness) gagal untuk Clock Out.',
             ], 422);
+        }
+
+        $faceVerification = null;
+        if ($method === 'face') {
+            $faceVerification = $this->verifyFaceAgainstRegistration($employee->id, $data['face_signature'] ?? null);
+            if (! $faceVerification['matched']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => $faceVerification['message'],
+                    'data' => $faceVerification,
+                ], 422);
+            }
         }
 
         $todayDate = now()->toDateString();
@@ -322,7 +405,9 @@ class KaryawanController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Clock Out berhasil dicatat oleh server.',
-            'data' => $this->formatAttendance($saved),
+            'data' => array_merge($this->formatAttendance($saved), [
+                'faceMatchScore' => $faceVerification['score'] ?? null,
+            ]),
         ]);
     }
 
@@ -574,5 +659,187 @@ class KaryawanController extends Controller
         $val = DB::table('system_settings')->where('setting_key', 'annual_leave_quota')->value('setting_value');
 
         return is_numeric($val) ? max((int) $val, 1) : 12;
+    }
+
+    private function allowAlternativeAttendanceSetting(): bool
+    {
+        $val = DB::table('system_settings')->where('setting_key', 'allow_alternative_attendance')->value('setting_value');
+
+        return $val === null || (string) $val === '1';
+    }
+
+    private function verifyFaceAgainstRegistration(int $employeeId, ?string $liveSignature): array
+    {
+        $registration = DB::table('face_registrations')
+            ->where('employee_id', $employeeId)
+            ->where('status', 'active')
+            ->first();
+
+        if ($registration === null) {
+            return [
+                'registered' => false,
+                'matched' => true,
+                'score' => null,
+                'threshold' => self::FACE_MATCH_THRESHOLD,
+                'message' => 'Wajah belum terdaftar di HRD; verifikasi kamera lokal diterima.',
+            ];
+        }
+
+        if ($liveSignature === null || trim($liveSignature) === '') {
+            return [
+                'registered' => true,
+                'matched' => false,
+                'score' => 0.0,
+                'threshold' => self::FACE_MATCH_THRESHOLD,
+                'message' => 'Sampel wajah dari kamera diperlukan untuk mencocokkan dengan data Face Registration HRD.',
+            ];
+        }
+
+        try {
+            $payload = json_decode(Crypt::decryptString((string) $registration->biometric_template_enc), true, 512, JSON_THROW_ON_ERROR);
+        } catch (\Throwable) {
+            return [
+                'registered' => true,
+                'matched' => false,
+                'score' => 0.0,
+                'threshold' => self::FACE_MATCH_THRESHOLD,
+                'message' => 'Data referensi wajah tidak dapat didekripsi. Hubungi HRD untuk registrasi ulang.',
+            ];
+        }
+
+        $storedSignature = (string) ($payload['descriptor'] ?? '');
+        $comparison = $this->compareFaceSignatures($storedSignature, $liveSignature);
+
+        if (! $comparison['valid']) {
+            return [
+                'registered' => true,
+                'matched' => false,
+                'score' => $comparison['score'],
+                'threshold' => self::FACE_MATCH_THRESHOLD,
+                'message' => $comparison['reason'],
+            ];
+        }
+
+        $score = $comparison['score'];
+        $matched = $score >= self::FACE_MATCH_THRESHOLD;
+
+        return [
+            'registered' => true,
+            'matched' => $matched,
+            'score' => $score,
+            'threshold' => self::FACE_MATCH_THRESHOLD,
+            'message' => $matched
+                ? "Wajah cocok dengan data Face Registration HRD (kecocokan {$score}%)."
+                : "Wajah tidak cocok dengan data Face Registration HRD (kecocokan {$score}%, minimal ".self::FACE_MATCH_THRESHOLD.'%). Silakan ulangi atau gunakan prosedur alternatif.',
+        ];
+    }
+
+    private function compareFaceSignatures(string $storedSignature, string $liveSignature): array
+    {
+        $parse = static function (string $sig, string $prefix, int $minLen): ?array {
+            if (! str_starts_with($sig, $prefix)) {
+                return null;
+            }
+            $raw = substr($sig, strlen($prefix));
+            $parts = array_filter(explode(',', $raw), static fn (string $v): bool => $v !== '');
+            if (count($parts) < $minLen) {
+                return null;
+            }
+
+            return array_values(array_map(static fn (string $v): float => (float) $v, $parts));
+        };
+
+        $storedIs128 = str_starts_with($storedSignature, 'gapjoten-face-128:');
+        $liveIs128 = str_starts_with($liveSignature, 'gapjoten-face-128:');
+
+        if ($storedIs128 && $liveIs128) {
+            $storedVec = $parse($storedSignature, 'gapjoten-face-128:', 128);
+            $liveVec = $parse($liveSignature, 'gapjoten-face-128:', 128);
+
+            if ($storedVec === null || $liveVec === null || count($storedVec) !== count($liveVec)) {
+                return [
+                    'valid' => false,
+                    'score' => 0.0,
+                    'reason' => 'Format descriptor biometrik 128-dimensi tidak valid.',
+                ];
+            }
+
+            $sumSq = 0.0;
+            $n = count($storedVec);
+            for ($i = 0; $i < $n; $i++) {
+                $diff = $storedVec[$i] - $liveVec[$i];
+                $sumSq += $diff * $diff;
+            }
+            $distance = sqrt($sumSq);
+
+            // Distance <= 0.50 corresponds to score >= 60.0%
+            $score = round(max(0.0, min(100.0, (1.0 - ($distance / 1.25)) * 100.0)), 1);
+
+            return [
+                'valid' => true,
+                'score' => $score,
+                'reason' => '',
+            ];
+        }
+
+        if ($storedIs128 !== $liveIs128) {
+            return [
+                'valid' => false,
+                'score' => 0.0,
+                'reason' => 'Data wajah karyawan masih format lama. Minta HRD memperbarui pendaftaran wajah di menu Face Registration terlebih dahulu.',
+            ];
+        }
+
+        $storedVec = $parse($storedSignature, 'gapjoten-face-v1:', 16);
+        $liveVec = $parse($liveSignature, 'gapjoten-face-v1:', 16);
+
+        if ($storedVec === null || $liveVec === null || count($storedVec) !== count($liveVec)) {
+            return [
+                'valid' => false,
+                'score' => 0.0,
+                'reason' => 'Format data biometrik wajah tidak sesuai.',
+            ];
+        }
+
+        $n = count($liveVec);
+        $meanA = array_sum($storedVec) / $n;
+        $meanB = array_sum($liveVec) / $n;
+
+        $varA = 0.0;
+        $varB = 0.0;
+        $cov = 0.0;
+        $absDiff = 0.0;
+
+        for ($i = 0; $i < $n; $i++) {
+            $da = $storedVec[$i] - $meanA;
+            $db = $liveVec[$i] - $meanB;
+            $cov += $da * $db;
+            $varA += $da * $da;
+            $varB += $db * $db;
+            $absDiff += abs($storedVec[$i] - $liveVec[$i]);
+        }
+
+        $stdB = sqrt($varB / $n);
+        if ($stdB < 3.5) {
+            return [
+                'valid' => false,
+                'score' => 0.0,
+                'reason' => 'Wajah tidak terdeteksi jelas di kamera (gambar terlalu gelap atau datar).',
+            ];
+        }
+
+        $denom = sqrt($varA * $varB);
+        $pearson = $denom > 0.0 ? ($cov / $denom) : 0.0;
+        $mad = $absDiff / $n;
+
+        $corrScore = max(0.0, $pearson) * 100.0;
+        $madScore = max(0.0, 1.0 - ($mad / 128.0)) * 100.0;
+        $score = round((0.7 * $corrScore) + (0.3 * $madScore), 1);
+
+        return [
+            'valid' => true,
+            'score' => $score,
+            'reason' => '',
+        ];
     }
 }

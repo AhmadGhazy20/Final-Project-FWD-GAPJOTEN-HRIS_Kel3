@@ -32,6 +32,10 @@ class ApiHrisTest extends TestCase
                 ->where('status', 'approved')
                 ->delete();
 
+            DB::table('face_registrations')
+                ->where('employee_id', 3)
+                ->delete();
+
             $login = $this->postJson('/api/auth/login', [
                 'email' => 'budi@gapjoten.id',
                 'password' => 'karyawan123',
@@ -414,6 +418,84 @@ class ApiHrisTest extends TestCase
             $this->withToken($token)
                 ->deleteJson("/api/hrd/employees/{$employeeId}")
                 ->assertOk();
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_karyawan_face_attendance_verifies_against_hrd_face_registration(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            DB::table('attendances')
+                ->where('employee_id', 3)
+                ->whereDate('date', now()->toDateString())
+                ->delete();
+
+            $hrdToken = $this->postJson('/api/auth/login', [
+                'email' => 'hrd@gapjoten.id',
+                'password' => 'hrd123',
+            ])->assertOk()->json('data.token');
+
+            $registeredVector = [];
+            for ($i = 0; $i < 128; $i++) {
+                $registeredVector[] = round((($i % 2 === 0 ? 1 : -1) * 0.08), 5);
+            }
+            $registeredSig = 'gapjoten-face-128:'.implode(',', $registeredVector);
+
+            $this->withToken($hrdToken)
+                ->postJson('/api/hrd/face-registrations', [
+                    'employee_id' => 3,
+                    'consent_given' => true,
+                    'face_signature' => $registeredSig,
+                    'liveness_verified' => true,
+                ])
+                ->assertCreated();
+
+            $budiToken = $this->postJson('/api/auth/login', [
+                'email' => 'budi@gapjoten.id',
+                'password' => 'karyawan123',
+            ])->assertOk()->json('data.token');
+
+            // Different face 128-D embedding (Euclidean distance ~1.81 -> rejected)
+            $mismatchVector = array_map(fn (float $v): float => -$v, $registeredVector);
+            $mismatchSig = 'gapjoten-face-128:'.implode(',', $mismatchVector);
+
+            $this->withToken($budiToken)
+                ->postJson('/api/karyawan/attendance/verify-face', [
+                    'face_signature' => $mismatchSig,
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('data.matched', false);
+
+            $this->withToken($budiToken)
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'method' => 'face',
+                    'liveness_passed' => true,
+                    'face_signature' => $mismatchSig,
+                ])
+                ->assertStatus(422);
+
+            // Same person 128-D embedding with slight natural noise (distance ~0.23 -> matched)
+            $similarVector = array_map(fn (float $v): float => round($v + 0.02, 5), $registeredVector);
+            $similarSig = 'gapjoten-face-128:'.implode(',', $similarVector);
+
+            $this->withToken($budiToken)
+                ->postJson('/api/karyawan/attendance/verify-face', [
+                    'face_signature' => $similarSig,
+                ])
+                ->assertOk()
+                ->assertJsonPath('data.matched', true);
+
+            $this->withToken($budiToken)
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'method' => 'face',
+                    'liveness_passed' => true,
+                    'face_signature' => $similarSig,
+                ])
+                ->assertCreated()
+                ->assertJsonPath('data.method', 'face');
         } finally {
             DB::rollBack();
         }

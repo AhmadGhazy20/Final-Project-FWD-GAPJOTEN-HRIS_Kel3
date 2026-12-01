@@ -67,6 +67,11 @@ export const api = {
   // Karyawan API
   getKaryawanDashboard: () => request('/karyawan/dashboard'),
   getKaryawanAttendance: (params) => request(`/karyawan/attendance${buildQuery(params)}`),
+  verifyKaryawanFace: (payload) =>
+    request('/karyawan/attendance/verify-face', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   clockIn: (payload) =>
     request('/karyawan/attendance/clock-in', {
       method: 'POST',
@@ -93,6 +98,11 @@ export const api = {
   // SPV API
   getSpvDashboard: () => request('/spv/dashboard'),
   getSpvSelfAttendance: () => request('/spv/attendance/self'),
+  verifySpvFace: (payload) =>
+    request('/spv/attendance/self/verify-face', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   clockInSpv: (payload) =>
     request('/spv/attendance/self/clock-in', {
       method: 'POST',

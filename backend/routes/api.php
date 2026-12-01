@@ -29,6 +29,7 @@ Route::middleware('jwt')->group(function (): void {
     Route::middleware('role:karyawan')->prefix('karyawan')->group(function (): void {
         Route::get('/dashboard', [KaryawanController::class, 'dashboard']);
         Route::get('/attendance', [KaryawanController::class, 'attendance']);
+        Route::post('/attendance/verify-face', [KaryawanController::class, 'verifyFace']);
         Route::post('/attendance/clock-in', [KaryawanController::class, 'clockIn']);
         Route::post('/attendance/clock-out', [KaryawanController::class, 'clockOut']);
         Route::get('/leave-requests', [KaryawanController::class, 'leaveRequests']);
@@ -41,6 +42,7 @@ Route::middleware('jwt')->group(function (): void {
     Route::middleware('role:spv')->prefix('spv')->group(function (): void {
         Route::get('/dashboard', [SpvController::class, 'dashboard']);
         Route::get('/attendance/self', [KaryawanController::class, 'attendance']);
+        Route::post('/attendance/self/verify-face', [KaryawanController::class, 'verifyFace']);
         Route::post('/attendance/self/clock-in', [KaryawanController::class, 'clockIn']);
         Route::post('/attendance/self/clock-out', [KaryawanController::class, 'clockOut']);
         Route::get('/team', [SpvController::class, 'team']);
