@@ -67,29 +67,50 @@ const COPY = {
       forgot: {
         title: 'Reset Kata Sandi',
         paragraphs: [
-          'Untuk keamanan akun perusahaan, pengaturan ulang kata sandi dikelola langsung oleh tim HRD.',
-          'Silakan hubungi admin HRD atau kirim pesan ke hrd@gapjoten.id dengan menyertakan nama lengkap dan NIP Anda.',
+          'Untuk keamanan akun perusahaan, pengaturan ulang kata sandi dikelola langsung oleh tim HRD dan belum tersedia secara otomatis melalui email.',
+          'Silakan hubungi admin HRD atau kirim pesan ke hrd@gapjoten.id agar akun Anda dapat diverifikasi.',
+        ],
+        items: [
+          'Sertakan nama lengkap, NIP, dan email akun yang digunakan untuk login.',
+          'Jangan pernah mengirimkan kata sandi lama atau kata sandi baru melalui pesan.',
+          'Setelah HRD melakukan reset, gunakan kata sandi baru dan jangan membagikan akses akun.',
         ],
       },
       privacy: {
         title: 'Kebijakan Privasi',
         paragraphs: [
-          'GAPJOTEN HRIS hanya mengumpulkan data kepegawaian, absensi, dan pengajuan cuti untuk keperluan operasional internal perusahaan.',
-          'Seluruh data akun dan rekaman kehadiran dijaga kerahasiaannya dan hanya dapat diakses sesuai hak akses peran (HRD, SPV, dan Karyawan).',
+          'GAPJOTEN HRIS mengumpulkan data kepegawaian, absensi, pengajuan cuti, dan data referensi wajah hanya untuk keperluan operasional internal perusahaan.',
+          'Data akun, kehadiran, dan biometrik dijaga kerahasiaannya serta hanya dapat diakses sesuai hak akses peran pengguna.',
+        ],
+        items: [
+          'Data digunakan untuk administrasi karyawan, validasi absensi, dan pemrosesan pengajuan.',
+          'Referensi wajah disimpan sebagai data terenkripsi dan dikelola sesuai persetujuan serta masa retensi perusahaan.',
+          'Hubungi HRD jika ingin memperbaiki data pribadi atau memiliki pertanyaan tentang penggunaan data.',
         ],
       },
       terms: {
         title: 'Ketentuan Penggunaan',
         paragraphs: [
-          'Akun workspace GAPJOTEN HRIS bersifat pribadi dan hanya boleh digunakan oleh karyawan yang terdaftar oleh HRD.',
-          'Pengguna wajib menjaga kerahasiaan kata sandi serta tidak membagikan akses portal kepada pihak lain.',
+          'Akun workspace GAPJOTEN HRIS bersifat pribadi dan hanya boleh digunakan oleh karyawan yang terdaftar serta diaktifkan oleh HRD.',
+          'Dengan menggunakan portal ini, Anda menyetujui penggunaan fitur sesuai peran dan kebijakan perusahaan.',
+        ],
+        items: [
+          'Jaga kerahasiaan email, kata sandi, dan seluruh informasi yang ditampilkan di portal.',
+          'Jangan membagikan akun, memanipulasi data absensi, atau menggunakan fitur di luar kewenangan.',
+          'Laporkan kesalahan data, akses mencurigakan, atau kendala keamanan kepada HRD.',
         ],
       },
       help: {
         title: 'Pusat Bantuan Login',
         paragraphs: [
-          'Pastikan Anda menggunakan email perusahaan aktif yang telah didaftarkan oleh HRD (contoh: nama@gapjoten.id).',
-          'Jika mengalami kendala masuk atau akun belum aktif, hubungi tim HRD perusahaan Anda.',
+          'Pastikan Anda menggunakan email perusahaan aktif yang telah didaftarkan oleh HRD, misalnya nama@gapjoten.id.',
+          'Jika mengalami kendala masuk atau akun belum aktif, ikuti pemeriksaan berikut sebelum menghubungi tim HRD.',
+        ],
+        items: [
+          'Periksa kembali ejaan email dan pastikan tombol Caps Lock tidak aktif.',
+          'Pastikan akun sudah diaktifkan HRD dan gunakan kata sandi terbaru.',
+          'Coba muat ulang halaman atau gunakan browser versi terbaru jika portal tidak merespons.',
+          'Untuk bantuan lebih lanjut, hubungi hrd@gapjoten.id dengan nama lengkap dan NIP Anda.',
         ],
       },
     },
@@ -155,29 +176,50 @@ const COPY = {
       forgot: {
         title: 'Reset Password',
         paragraphs: [
-          'For company account security, password resets are managed directly by the HRD team.',
-          'Please contact your HRD administrator or email hrd@gapjoten.id with your full name and employee ID.',
+          'For company account security, password resets are managed directly by the HRD team and are not currently available through an automatic email flow.',
+          'Contact your HRD administrator or email hrd@gapjoten.id so your account can be verified.',
+        ],
+        items: [
+          'Include your full name, employee ID, and the email address used to sign in.',
+          'Never send your old or new password in a message.',
+          'After HRD resets your account, use a new password and do not share your access.',
         ],
       },
       privacy: {
         title: 'Privacy Policy',
         paragraphs: [
-          'GAPJOTEN HRIS only collects employment, attendance, and leave request data for internal company operations.',
-          'All account data and attendance records are kept confidential and accessible strictly based on role permissions.',
+          'GAPJOTEN HRIS collects employment, attendance, leave request, and face reference data only for internal company operations.',
+          'Account, attendance, and biometric data are kept confidential and accessible strictly based on user role permissions.',
+        ],
+        items: [
+          'Data is used for employee administration, attendance validation, and request processing.',
+          'Face references are stored as encrypted data and managed according to consent and company retention rules.',
+          'Contact HRD to correct personal data or ask questions about how your data is used.',
         ],
       },
       terms: {
         title: 'Terms of Use',
         paragraphs: [
-          'GAPJOTEN HRIS workspace accounts are personal and may only be used by employees registered by HRD.',
-          'Users must keep their passwords confidential and never share portal access with others.',
+          'GAPJOTEN HRIS workspace accounts are personal and may only be used by employees registered and activated by HRD.',
+          'By using this portal, you agree to use each feature according to your role and company policies.',
+        ],
+        items: [
+          'Keep your email, password, and all information displayed in the portal confidential.',
+          'Do not share accounts, manipulate attendance data, or use features outside your authorization.',
+          'Report incorrect data, suspicious access, or security concerns to HRD.',
         ],
       },
       help: {
         title: 'Login Help Center',
         paragraphs: [
-          'Make sure you enter the active company email registered by HRD (e.g., name@gapjoten.id).',
-          'If you experience sign-in issues or your account is not yet active, please contact your HRD team.',
+          'Make sure you enter the active company email registered by HRD, such as name@gapjoten.id.',
+          'If you experience sign-in issues or your account is not yet active, complete these checks before contacting HRD.',
+        ],
+        items: [
+          'Check the email spelling and make sure Caps Lock is not enabled.',
+          'Confirm that HRD has activated your account and use your latest password.',
+          'Reload the page or use an up-to-date browser if the portal does not respond.',
+          'For further support, email hrd@gapjoten.id with your full name and employee ID.',
         ],
       },
     },
@@ -511,6 +553,13 @@ const Login = () => {
               {modalContent.paragraphs.map((text, idx) => (
                 <p key={idx}>{text}</p>
               ))}
+              {modalContent.items && (
+                <ul className="login-modal-list">
+                  {modalContent.items.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </div>

@@ -566,6 +566,19 @@
   gap: 0.75rem;
 }
 
+.login-modal-list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  color: #334155;
+}
+
+.login-modal-list li {
+  padding-left: 0.15rem;
+}
+
 @media (max-width: 960px) {
   .login-split {
     grid-template-columns: 1fr;
