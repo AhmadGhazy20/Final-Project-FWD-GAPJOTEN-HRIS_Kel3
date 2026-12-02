@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { useLiveDuration } from '../hooks/useLiveDuration.js';
 import {
   formatDate,
   leaveStatusLabel,
@@ -14,14 +15,6 @@ const greeting = () => {
   if (hour < 15) return 'Selamat siang';
   if (hour < 18) return 'Selamat sore';
   return 'Selamat malam';
-};
-
-const formatDuration = (minutes) => {
-  if (minutes === null || minutes === undefined) return '—';
-  if (minutes < 60) return `${minutes} menit`;
-  const hrs = Math.floor(minutes / 60);
-  const mins = minutes % 60;
-  return mins > 0 ? `${hrs} jam ${mins} menit` : `${hrs} jam`;
 };
 
 const shortTime = (timeStr) => (timeStr ? `${String(timeStr).slice(0, 5)} WIB` : '—');
@@ -60,6 +53,9 @@ const Dashboard = ({ variant = 'default' }) => {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const { formattedDuration: liveDuration } = useLiveDuration(
+    role === 'karyawan' ? data?.todayAttendance : null
+  );
 
   useEffect(() => {
     if (role !== 'karyawan' && role !== 'spv' && role !== 'hrd') {
@@ -788,7 +784,7 @@ const Dashboard = ({ variant = 'default' }) => {
             </div>
             <div className="clock-metric-box">
               <span>DURASI BERJALAN</span>
-              <strong>{formatDuration(today.elapsedMinutes)}</strong>
+              <strong>{liveDuration}</strong>
             </div>
             <div className="clock-metric-box">
               <span>CLOCK OUT</span>

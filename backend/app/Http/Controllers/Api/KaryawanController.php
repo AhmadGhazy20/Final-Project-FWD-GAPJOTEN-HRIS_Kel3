@@ -115,22 +115,11 @@ class KaryawanController extends Controller
             ])
             ->values();
 
-        $elapsedMinutes = null;
-        if ($todayAttendance !== null && $todayAttendance->clock_in !== null) {
-            $start = Carbon::createFromTimeString((string) $todayAttendance->clock_in);
-            $end = $todayAttendance->clock_out !== null
-                ? Carbon::createFromTimeString((string) $todayAttendance->clock_out)
-                : now();
-            $elapsedMinutes = max((int) $start->diffInMinutes($end, false), 0);
-        }
-
         return response()->json([
             'success' => true,
             'data' => [
                 'profile' => $this->formatProfile($employee),
-                'todayAttendance' => array_merge($this->formatAttendance($todayAttendance), [
-                    'elapsedMinutes' => $elapsedMinutes,
-                ]),
+                'todayAttendance' => $this->formatAttendance($todayAttendance),
                 'weeklyAttendance' => $weeklyAttendance,
                 'monthlyStats' => [
                     'present' => $monthCounts['present'] ?? 0,
@@ -593,6 +582,8 @@ class KaryawanController extends Controller
 
     private function formatAttendance(?object $row): array
     {
+        $serverTime = now()->toIso8601String();
+
         if ($row === null) {
             return [
                 'id' => null,
@@ -603,8 +594,13 @@ class KaryawanController extends Controller
                 'method' => null,
                 'livenessPassed' => null,
                 'notes' => null,
+                'elapsedSeconds' => null,
+                'elapsedMinutes' => null,
+                'serverTime' => $serverTime,
             ];
         }
+
+        $elapsedSeconds = $this->calculateElapsedSeconds($row);
 
         return [
             'id' => (int) $row->id,
@@ -615,7 +611,24 @@ class KaryawanController extends Controller
             'method' => $row->method,
             'livenessPassed' => (bool) $row->liveness_passed,
             'notes' => $row->notes,
+            'elapsedSeconds' => $elapsedSeconds,
+            'elapsedMinutes' => $elapsedSeconds !== null ? intdiv($elapsedSeconds, 60) : null,
+            'serverTime' => $serverTime,
         ];
+    }
+
+    private function calculateElapsedSeconds(?object $row): ?int
+    {
+        if ($row === null || $row->clock_in === null) {
+            return null;
+        }
+
+        $start = Carbon::parse($row->date.' '.$row->clock_in);
+        $end = $row->clock_out !== null
+            ? Carbon::parse($row->date.' '.$row->clock_out)
+            : now();
+
+        return max((int) $start->diffInSeconds($end, false), 0);
     }
 
     private function formatLeave(object $row): array

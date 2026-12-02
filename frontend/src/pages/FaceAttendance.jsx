@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../services/api.js';
 import { useAuth } from '../hooks/useAuth.js';
+import { useLiveDuration } from '../hooks/useLiveDuration.js';
 import { extractFaceDescriptor, loadFaceModels } from '../utils/faceSignature.js';
 import { attendanceStatusLabel, formatDateTime } from '../utils/formatters.js';
 
@@ -215,6 +216,7 @@ const FaceAttendance = () => {
   };
 
   const today = data?.today || {};
+  const { formattedDuration: liveDuration } = useLiveDuration(!isSpv ? today : null);
   const faceReg = data?.faceRegistration || {};
   const allowAlternative = data?.settings?.allowAlternativeAttendance ?? true;
   const hasClockIn = Boolean(today.clockIn);
@@ -502,6 +504,10 @@ const FaceAttendance = () => {
               <div className="detail-item">
                 <span>Clock Out</span>
                 <strong>{today.clockOut ? `${today.clockOut} WIB` : '-'}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Durasi Berjalan</span>
+                <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{liveDuration}</strong>
               </div>
               <div className="detail-item">
                 <span>Registrasi Wajah HRD</span>

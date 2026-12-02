@@ -1495,9 +1495,11 @@
 }
 
 .clock-metric-box strong {
-  font-size: 1.05rem;
+  font-size: 1.02rem;
   color: #ffffff;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .clock-hero-cta {

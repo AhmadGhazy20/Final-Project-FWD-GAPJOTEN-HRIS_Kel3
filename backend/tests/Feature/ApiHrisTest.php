@@ -77,6 +77,20 @@ class ApiHrisTest extends TestCase
                 ])
                 ->assertOk();
 
+            DB::table('attendances')
+                ->where('employee_id', 3)
+                ->whereDate('date', now()->toDateString())
+                ->update([
+                    'clock_in' => '08:00:00',
+                    'clock_out' => '17:00:00',
+                ]);
+
+            $this->withToken($token)
+                ->getJson('/api/karyawan/dashboard')
+                ->assertOk()
+                ->assertJsonPath('data.todayAttendance.elapsedSeconds', 32400)
+                ->assertJsonPath('data.todayAttendance.elapsedMinutes', 540);
+
             $this->withToken($token)
                 ->postJson('/api/karyawan/leave-requests', [
                     'leave_type' => 'annual',
