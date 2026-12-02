@@ -7,6 +7,52 @@ const HelpCenter = () => {
   const isSpv = user?.role === 'spv';
   const isHrd = user?.role === 'hrd';
 
+  if (isSpv) {
+    const cards = [
+      {
+        title: 'Absensi',
+        description: 'Pastikan wajah terlihat jelas dan lokasi berada dalam radius kantor.',
+        cta: 'Buka absensi',
+        to: '/absensi-saya',
+      },
+      {
+        title: 'Cuti & izin',
+        description: 'Ajukan minimal 3 hari kerja sebelumnya. Izin sakit memerlukan surat dokter.',
+        cta: 'Buka cuti & izin',
+        to: '/pengajuan-cuti-tim',
+      },
+      {
+        title: 'Data dan akses',
+        description: 'Hubungi HRD perusahaan Anda untuk bantuan data dan akses.',
+        cta: 'Lihat data dan akses',
+        to: '/profil',
+      },
+    ];
+
+    return (
+      <div className="page spv-dashboard spv-help-page">
+        <div className="spv-page-header">
+          <div>
+            <h1 className="spv-page-title">Pusat bantuan</h1>
+            <p className="spv-page-subtitle">Temukan panduan absensi, cuti, dan akses data.</p>
+          </div>
+        </div>
+
+        <div className="spv-help-stack">
+          {cards.map((card) => (
+            <section className="spv-card spv-help-card" key={card.title}>
+              <h2 className="spv-help-title">{card.title}</h2>
+              <p className="spv-help-desc">{card.description}</p>
+              <Link to={card.to} className="spv-help-btn">
+                {card.cta} <span aria-hidden="true">&rarr;</span>
+              </Link>
+            </section>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="page">
       <div className="page-header">

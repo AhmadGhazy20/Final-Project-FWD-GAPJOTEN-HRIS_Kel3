@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { useAuth } from '../hooks/useAuth.js';
 import { useLiveDuration } from '../hooks/useLiveDuration.js';
+import SpvOverview from '../components/spv/SpvOverview.jsx';
 import {
   formatDate,
   leaveStatusLabel,
@@ -510,209 +511,18 @@ const Dashboard = ({ variant = 'default' }) => {
 
   if (role === 'spv') {
     const isTeamPage = variant === 'team';
-    const stats = data?.stats || {};
-    const spv = data?.spv || {};
-    const total = stats.totalMembers || 0;
-    const hadir = stats.presentToday || 0;
-    const percent = total ? ((hadir / total) * 100).toFixed(1) : '0.0';
-    const attendanceSummary = data?.attendanceSummary || {};
-    const todayTeamAttendance = data?.todayTeamAttendance || [];
-    const pendingLeaves = data?.pendingLeaves || [];
-    const pendingCount = stats.pendingLeaves || pendingLeaves.length;
-    const todayLabel = new Intl.DateTimeFormat('id-ID', {
-      weekday: 'long',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-    }).format(new Date());
-    const accountedFor = (attendanceSummary.present || 0)
-      + (attendanceSummary.late || 0)
-      + (attendanceSummary.sick || 0)
-      + (attendanceSummary.leave || 0)
-      + (attendanceSummary.absent || 0);
-    const availabilityRows = [
-      { label: 'Tepat waktu', value: attendanceSummary.present || 0, tone: 'cyan' },
-      { label: 'Terlambat', value: attendanceSummary.late || 0, tone: 'orange' },
-      { label: 'Izin / cuti', value: (attendanceSummary.sick || 0) + (attendanceSummary.leave || 0), tone: 'purple' },
-      { label: 'Belum absen', value: Math.max(total - accountedFor, 0), tone: 'slate' },
-    ];
-    const maxAvailability = Math.max(...availabilityRows.map((item) => item.value), 1);
-
-    const getAttendanceStatus = (status) => {
-      const statuses = {
-        present: { label: 'Tepat waktu', tone: 'present' },
-        late: { label: 'Terlambat', tone: 'late' },
-        sick: { label: 'Izin sakit', tone: 'sick' },
-        leave: { label: 'Cuti', tone: 'leave' },
-        absent: { label: 'Belum hadir', tone: 'absent' },
-        not_checked_in: { label: 'Belum absen', tone: 'not-checked-in' },
-      };
-      return statuses[status] || statuses.not_checked_in;
-    };
+    const department = data?.spv?.department;
 
     return (
-      <div className="page spv-dashboard">
-        <div className="spv-page-header">
-          <div>
-            <div className="spv-breadcrumb-label">{isTeamPage ? 'Anggota tim' : 'Ringkasan tim'} &middot; {spv.department || 'Divisi'}</div>
-            <h1 className="spv-page-title">{isTeamPage ? 'Anggota tim' : `${greeting()}, ${spv.name || user?.name || 'Supervisor'}`}</h1>
-            <p className="spv-page-subtitle">
-              {isTeamPage
-                ? `Pantau status kehadiran anggota tim ${spv.department || 'Anda'}.`
-                : `Pastikan tim ${spv.department || 'Anda'} siap menjalani hari ini.`}
-            </p>
-          </div>
-          <div className="spv-date-chip">{todayLabel}</div>
-        </div>
-
-        {!isTeamPage && (
-          <section className="spv-alert-banner">
-            <div className="spv-alert-icon">!</div>
-            <div className="spv-alert-copy">
-              <strong>Pengajuan tim menunggu keputusan HRD</strong>
-              <p>{pendingCount > 0 ? `${pendingCount} pengajuan perlu ditinjau dari tim Anda.` : 'Tidak ada pengajuan baru yang menunggu saat ini.'}</p>
-            </div>
-            <Link className="spv-alert-action" to="/pengajuan-cuti-tim">Tinjau pengajuan <span>&rarr;</span></Link>
-          </section>
-        )}
-
-        <div className="spv-kpi-grid">
-          <div className="spv-kpi-card">
-            <div className="spv-kpi-heading"><span>Anggota tim</span><i className="spv-kpi-dot blue" /></div>
-            <div className="spv-kpi-value">{total}</div>
-            <div className="spv-kpi-note">{spv.department || 'Divisi'} &middot; anggota aktif</div>
-          </div>
-          <div className="spv-kpi-card">
-            <div className="spv-kpi-heading"><span>Hadir hari ini</span><i className="spv-kpi-dot cyan" /></div>
-            <div className="spv-kpi-value">{hadir}</div>
-            <div className="spv-kpi-note">{percent}% dari {total} anggota</div>
-          </div>
-          <div className="spv-kpi-card">
-            <div className="spv-kpi-heading"><span>Terlambat</span><i className="spv-kpi-dot orange" /></div>
-            <div className="spv-kpi-value">{stats.lateToday || 0}</div>
-            <div className="spv-kpi-note">Melewati batas waktu kerja</div>
-          </div>
-          <div className="spv-kpi-card">
-            <div className="spv-kpi-heading"><span>Sedang cuti / izin</span><i className="spv-kpi-dot purple" /></div>
-            <div className="spv-kpi-value">{stats.sickOrLeaveToday || 0}</div>
-            <div className="spv-kpi-note">Status kehadiran hari ini</div>
-          </div>
-        </div>
-
-        <div className="spv-main-grid">
-          <section className="spv-card spv-attendance-card">
-            <div className="spv-card-header">
-              <div>
-                <h2 className="spv-card-title">Kehadiran anggota tim</h2>
-                <p className="spv-card-subtitle">Pantau status absensi anggota divisi {spv.department || '-'}</p>
-              </div>
-              <Link className="spv-card-link" to="/monitoring-absensi">Lihat rekap tim <span>&rarr;</span></Link>
-            </div>
-            <div className="spv-table-wrap">
-              <table className="spv-attendance-table">
-                <thead>
-                  <tr>
-                    <th>ANGGOTA</th>
-                    <th>CLOCK IN</th>
-                    <th>STATUS</th>
-                    <th>LOKASI</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {todayTeamAttendance.length === 0 ? (
-                    <tr><td colSpan="4" className="spv-empty-cell">Belum ada data kehadiran hari ini.</td></tr>
-                  ) : todayTeamAttendance.map((row) => {
-                    const status = getAttendanceStatus(row.status);
-                    return (
-                      <tr key={row.employeeId}>
-                        <td>
-                          <div className="spv-member-cell">
-                            <span className="spv-member-avatar">{row.fullName?.charAt(0) || 'K'}</span>
-                            <div>
-                              <strong>{row.fullName}</strong>
-                              <small>{row.position || row.nip || '-'}</small>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="spv-clock-time">{row.clockIn ? String(row.clockIn).slice(0, 5) : '—'}</td>
-                        <td><span className={`spv-status ${status.tone}`}>{status.label}</span></td>
-                        <td className="spv-location">Kantor pusat</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section className="spv-card spv-availability-card">
-            <div className="spv-card-header">
-              <div>
-                <h2 className="spv-card-title">Ketersediaan tim</h2>
-                <p className="spv-card-subtitle">Status kehadiran berdasarkan data hari ini</p>
-              </div>
-            </div>
-            <div className="spv-availability-list">
-              {availabilityRows.map((item) => (
-                <div className="spv-availability-row" key={item.label}>
-                  <div className="spv-availability-meta">
-                    <span>{item.label}</span>
-                    <strong>{item.value}/{total}</strong>
-                  </div>
-                  <div className="spv-progress-track">
-                    <span
-                      className={`spv-progress-fill ${item.tone}`}
-                      style={{ width: `${item.value ? Math.max((item.value / maxAvailability) * 100, 8) : 3}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        </div>
-
-        <div className="spv-lower-grid">
-          <section className="spv-card spv-pending-card">
-            <div className="spv-card-header">
-            <div>
-                <h2 className="spv-card-title">Pengajuan yang perlu ditinjau</h2>
-                <p className="spv-card-subtitle">Pengajuan tim yang sedang menunggu keputusan HRD.</p>
-              </div>
-              <Link className="spv-card-link" to="/pengajuan-cuti-tim">Lihat semua <span>&rarr;</span></Link>
-            </div>
-            {pendingLeaves.length === 0 ? (
-              <p className="spv-empty-note">Semua pengajuan tim sudah diproses.</p>
-            ) : (
-              <div className="spv-pending-list">
-                {pendingLeaves.slice(0, 3).map((leave) => (
-                  <Link to="/pengajuan-cuti-tim" className="spv-pending-row" key={leave.id}>
-                    <div>
-                      <strong>{leave.fullName}</strong>
-                      <span>{leaveTypeLabel(leave.leaveType)} &middot; {formatDate(leave.startDate)}</span>
-                    </div>
-                    <div className="spv-pending-meta">
-                      <span>{durationDays(leave.startDate, leave.endDate)} hari</span>
-                      <b>Tinjau &rarr;</b>
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            )}
-          </section>
-
-          <section className="spv-card spv-workspace-card">
-            <h2 className="spv-card-title">Ruang kerja supervisor</h2>
-            <p className="spv-card-subtitle">Fokus pada tim, bukan administrasi organisasi.</p>
-            <ul className="spv-checklist">
-              <li>Pantau kehadiran {total} anggota tim</li>
-              <li>Tinjau cuti dan izin pengajuan</li>
-              <li>Unduh rekap kehadiran tim</li>
-              <li>Data master karyawan dikelola HRD</li>
-            </ul>
-            <Link className="spv-workspace-link" to="/bantuan">Buka pusat bantuan <span>&rarr;</span></Link>
-          </section>
-        </div>
-      </div>
+      <SpvOverview
+        data={data}
+        title={isTeamPage ? 'Anggota tim' : 'Ringkasan tim'}
+        subtitle={
+          isTeamPage
+            ? `Pantau status kehadiran anggota tim ${department || 'Anda'}.`
+            : `Tinjau ringkasan kehadiran dan ketersediaan tim${department ? ` ${department}` : ''}.`
+        }
+      />
     );
   }
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
 import { formatDate, formatDateTime, leaveStatusLabel, leaveTypeLabel } from '../utils/formatters.js';
 
@@ -10,10 +10,12 @@ const durationDays = (start, end) => {
 
 const SpvLeaveList = ({ category = 'all' }) => {
   const isCombined = category === 'all';
+  const [searchParams] = useSearchParams();
+  const requestedId = Number(searchParams.get('id')) || null;
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
   const [statusFilter, setStatusFilter] = useState('pending');
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedId, setSelectedId] = useState(requestedId);
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('Divisi tim');
   const [error, setError] = useState('');
@@ -29,26 +31,37 @@ const SpvLeaveList = ({ category = 'all' }) => {
         const items = leaveRes.data || [];
         setRows(items);
         setDepartment(dashboardRes.data?.spv?.department || 'Divisi tim');
-        setSelectedId((current) => (items.some((item) => item.id === current) ? current : items[0]?.id || null));
+        const matched = requestedId ? items.find((item) => item.id === requestedId) : null;
+        if (matched) {
+          setSelectedId(matched.id);
+          setStatusFilter(matched.status);
+        } else {
+          setSelectedId((current) => (items.some((item) => item.id === current) ? current : items[0]?.id || null));
+        }
       })
       .catch((err) => setError(err.message || 'Gagal memuat data pengajuan'))
       .finally(() => setLoading(false));
-  }, [category, isCombined]);
+  }, [category, isCombined, requestedId]);
+
+  const today = new Date().toISOString().slice(0, 10);
 
   const filtered = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
     return rows.filter((row) => {
-      const matchesStatus = statusFilter === 'all' || row.status === statusFilter;
+      const matchesStatus = statusFilter === 'all'
+        ? true
+        : statusFilter === 'active_today'
+          ? (row.status === 'approved' && row.startDate <= today && row.endDate >= today)
+          : row.status === statusFilter;
       const matchesSearch = !normalizedSearch
         || row.fullName?.toLowerCase().includes(normalizedSearch)
         || row.nip?.toLowerCase().includes(normalizedSearch)
         || leaveTypeLabel(row.leaveType).toLowerCase().includes(normalizedSearch);
       return matchesStatus && matchesSearch;
     });
-  }, [rows, search, statusFilter]);
+  }, [rows, search, statusFilter, today]);
 
   const selected = filtered.find((row) => row.id === selectedId) || filtered[0] || null;
-  const today = new Date().toISOString().slice(0, 10);
   const statusCount = (status) => rows.filter((row) => row.status === status).length;
   const activeToday = rows.filter((row) => (
     row.status === 'approved' && row.startDate <= today && row.endDate >= today
@@ -57,6 +70,7 @@ const SpvLeaveList = ({ category = 'all' }) => {
     { key: 'pending', label: 'Menunggu', count: statusCount('pending') },
     { key: 'approved', label: 'Disetujui', count: statusCount('approved') },
     { key: 'rejected', label: 'Ditolak', count: statusCount('rejected') },
+    { key: 'active_today', label: 'Cuti hari ini', count: activeToday },
     { key: 'all', label: 'Semua', count: rows.length },
   ];
 
@@ -77,26 +91,42 @@ const SpvLeaveList = ({ category = 'all' }) => {
       </div>
 
       <div className="spv-leave-kpi-grid">
-        <div className="spv-leave-kpi-card pending">
+        <button
+          type="button"
+          className={`spv-leave-kpi-card pending clickable${statusFilter === 'pending' ? ' is-active' : ''}`}
+          onClick={() => setStatusFilter('pending')}
+        >
           <span>Menunggu persetujuan</span>
           <strong>{statusCount('pending')}</strong>
           <small>Perlu ditinjau oleh HRD</small>
-        </div>
-        <div className="spv-leave-kpi-card approved">
+        </button>
+        <button
+          type="button"
+          className={`spv-leave-kpi-card approved clickable${statusFilter === 'approved' ? ' is-active' : ''}`}
+          onClick={() => setStatusFilter('approved')}
+        >
           <span>Disetujui bulan ini</span>
           <strong>{statusCount('approved')}</strong>
           <small>Pengajuan yang sudah diproses</small>
-        </div>
-        <div className="spv-leave-kpi-card rejected">
+        </button>
+        <button
+          type="button"
+          className={`spv-leave-kpi-card rejected clickable${statusFilter === 'rejected' ? ' is-active' : ''}`}
+          onClick={() => setStatusFilter('rejected')}
+        >
           <span>Ditolak bulan ini</span>
           <strong>{statusCount('rejected')}</strong>
           <small>Pengajuan tidak memenuhi syarat</small>
-        </div>
-        <div className="spv-leave-kpi-card active">
+        </button>
+        <button
+          type="button"
+          className={`spv-leave-kpi-card active clickable${statusFilter === 'active_today' ? ' is-active' : ''}`}
+          onClick={() => setStatusFilter('active_today')}
+        >
           <span>Sedang cuti hari ini</span>
           <strong>{activeToday}</strong>
           <small>dari {new Set(rows.map((row) => row.employeeId)).size} anggota tim</small>
-        </div>
+        </button>
       </div>
 
       {error && <div className="alert error">{error}</div>}

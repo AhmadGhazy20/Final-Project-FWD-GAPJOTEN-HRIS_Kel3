@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class SpvController extends Controller
@@ -17,8 +18,13 @@ class SpvController extends Controller
         }
 
         $today = now()->toDateString();
+        $officeLocation = $this->officeLocationLabel();
 
-        $totalMembers = (int) $this->teamQuery($spv->department_id)->count();
+        $teamMemberIds = $this->teamQuery($spv->department_id)
+            ->pluck('employees.id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $totalMembers = count($teamMemberIds);
 
         $attendanceCounts = DB::table('attendances')
             ->join('employees', 'employees.id', '=', 'attendances.employee_id')
@@ -46,11 +52,12 @@ class SpvController extends Controller
         $todayTeamAttendance = $this->todayMonitoringQuery($spv->department_id)
             ->limit(6)
             ->get()
-            ->map(fn ($row) => $this->formatMonitoringRow($row))
+            ->map(fn ($row) => $this->formatMonitoringRow($row, $officeLocation))
             ->values();
 
         $pendingLeaves = $this->teamLeaveQuery($spv->department_id)
             ->where('leave_requests.status', 'pending')
+            ->orderBy('leave_requests.start_date')
             ->orderByDesc('leave_requests.created_at')
             ->limit(4)
             ->get()
@@ -69,6 +76,7 @@ class SpvController extends Controller
             ])
             ->values();
 
+        $weeklyPlan = $this->buildWeeklyAvailability($teamMemberIds, $totalMembers);
         $presentCount = ($attendanceCounts['present'] ?? 0) + ($attendanceCounts['late'] ?? 0);
 
         return response()->json([
@@ -84,6 +92,8 @@ class SpvController extends Controller
                     'totalMembers' => $totalMembers,
                     'presentToday' => $presentCount,
                     'lateToday' => $attendanceCounts['late'] ?? 0,
+                    'sickToday' => $attendanceCounts['sick'] ?? 0,
+                    'leaveToday' => $attendanceCounts['leave'] ?? 0,
                     'sickOrLeaveToday' => ($attendanceCounts['sick'] ?? 0) + ($attendanceCounts['leave'] ?? 0),
                     'pendingLeaves' => $leaveCounts['pending'] ?? 0,
                 ],
@@ -99,6 +109,9 @@ class SpvController extends Controller
                     'approved' => $leaveCounts['approved'] ?? 0,
                     'rejected' => $leaveCounts['rejected'] ?? 0,
                 ],
+                'weeklyAvailability' => $weeklyPlan['days'],
+                'weekRangeLabel' => $weeklyPlan['rangeLabel'],
+                'availabilityNotice' => $weeklyPlan['notice'],
                 'todayTeamAttendance' => $todayTeamAttendance,
                 'pendingLeaves' => $pendingLeaves,
                 'announcements' => $announcements,
@@ -146,9 +159,11 @@ class SpvController extends Controller
             return $this->missingSpvResponse();
         }
 
+        $officeLocation = $this->officeLocationLabel();
+
         $rows = $this->todayMonitoringQuery($spv->department_id)
             ->get()
-            ->map(fn ($row) => $this->formatMonitoringRow($row))
+            ->map(fn ($row) => $this->formatMonitoringRow($row, $officeLocation))
             ->values();
 
         return response()->json([
@@ -364,6 +379,36 @@ class SpvController extends Controller
         return $this->profile($request);
     }
 
+    public function settings(Request $request): JsonResponse
+    {
+        $spv = $this->spvScope($request);
+        if ($spv === null) {
+            return $this->missingSpvResponse();
+        }
+
+        $companyName = (string) (DB::table('system_settings')
+            ->where('setting_key', 'company_name')
+            ->value('setting_value') ?? '');
+
+        $hasBiometric = DB::table('face_registrations')
+            ->where('employee_id', $spv->id)
+            ->where('status', 'active')
+            ->exists();
+
+        return response()->json([
+            'success' => true,
+            'data' => [
+                'workspace' => $companyName !== '' ? $companyName : 'PT Gapjoten Teknologi',
+                'language' => 'Bahasa Indonesia',
+                'timezone' => 'Waktu Indonesia Barat',
+                'biometricActive' => $hasBiometric,
+                'security' => $hasBiometric
+                    ? 'Verifikasi biometrik dan enkripsi aktif.'
+                    : 'Enkripsi sesi aktif. Verifikasi biometrik belum terdaftar.',
+            ],
+        ]);
+    }
+
     private function spvScope(Request $request): ?object
     {
         $authUser = $request->attributes->get('auth_user');
@@ -457,8 +502,11 @@ class SpvController extends Controller
             );
     }
 
-    private function formatMonitoringRow(object $row): array
+    private function formatMonitoringRow(object $row, string $officeLocation = 'Kantor pusat'): array
     {
+        $status = $row->status ?: 'not_checked_in';
+        $hasCheckIn = $row->clock_in !== null || in_array($status, ['present', 'late'], true);
+
         return [
             'employeeId' => (int) $row->employee_id,
             'nip' => $row->nip,
@@ -467,10 +515,132 @@ class SpvController extends Controller
             'date' => $row->date ?: now()->toDateString(),
             'clockIn' => $row->clock_in,
             'clockOut' => $row->clock_out,
-            'status' => $row->status ?: 'not_checked_in',
+            'status' => $status,
+            'location' => $hasCheckIn ? $officeLocation : null,
             'method' => $row->method,
             'livenessPassed' => $row->liveness_passed !== null ? (bool) $row->liveness_passed : null,
             'notes' => $row->notes,
+        ];
+    }
+
+    private function officeLocationLabel(): string
+    {
+        $raw = (string) (DB::table('system_settings')
+            ->where('setting_key', 'office_location')
+            ->value('setting_value') ?? '');
+
+        if ($raw === '' || stripos($raw, 'kantor pusat') !== false) {
+            return 'Kantor pusat';
+        }
+
+        return $raw;
+    }
+
+    private function buildWeeklyAvailability(array $teamMemberIds, int $totalMembers): array
+    {
+        $weekStart = now()->startOfWeek(Carbon::MONDAY);
+        $weekEnd = $weekStart->copy()->addDays(4);
+        $dayShort = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum'];
+        $dayFull = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat'];
+        $months = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr',
+            5 => 'Mei', 6 => 'Jun', 7 => 'Jul', 8 => 'Agt',
+            9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
+        $rangeLabel = $weekStart->month === $weekEnd->month
+            ? sprintf('%d–%d %s %d', $weekStart->day, $weekEnd->day, $months[$weekEnd->month], $weekEnd->year)
+            : sprintf('%d %s–%d %s %d', $weekStart->day, $months[$weekStart->month], $weekEnd->day, $months[$weekEnd->month], $weekEnd->year);
+
+        $attendancesByDate = [];
+        $approvedLeaves = collect();
+
+        if (! empty($teamMemberIds)) {
+            $attendanceRows = DB::table('attendances')
+                ->whereIn('employee_id', $teamMemberIds)
+                ->whereBetween('date', [$weekStart->toDateString(), $weekEnd->toDateString()])
+                ->select('employee_id', 'date', 'status')
+                ->get();
+
+            foreach ($attendanceRows as $row) {
+                $attendancesByDate[$row->date][(int) $row->employee_id] = $row->status;
+            }
+
+            $approvedLeaves = DB::table('leave_requests')
+                ->whereIn('employee_id', $teamMemberIds)
+                ->where('status', 'approved')
+                ->whereDate('start_date', '<=', $weekEnd->toDateString())
+                ->whereDate('end_date', '>=', $weekStart->toDateString())
+                ->select('employee_id', 'start_date', 'end_date')
+                ->get();
+        }
+
+        $today = now()->toDateString();
+        $days = [];
+        $maxOff = 0;
+
+        for ($offset = 0; $offset < 5; $offset++) {
+            $dateObj = $weekStart->copy()->addDays($offset);
+            $dateStr = $dateObj->toDateString();
+            $dayStatuses = $attendancesByDate[$dateStr] ?? [];
+            $offIds = [];
+            $presentCount = 0;
+
+            foreach ($dayStatuses as $empId => $status) {
+                if (in_array($status, ['present', 'late'], true)) {
+                    $presentCount++;
+                } elseif (in_array($status, ['sick', 'leave', 'absent'], true)) {
+                    $offIds[$empId] = true;
+                }
+            }
+
+            foreach ($approvedLeaves as $leave) {
+                $empId = (int) $leave->employee_id;
+                if ($leave->start_date <= $dateStr && $leave->end_date >= $dateStr) {
+                    $recordedStatus = $dayStatuses[$empId] ?? null;
+                    if (! in_array($recordedStatus, ['present', 'late'], true)) {
+                        $offIds[$empId] = true;
+                    }
+                }
+            }
+
+            $offCount = count($offIds);
+            $availableCount = max($totalMembers - $offCount, 0);
+            if ($offCount > $maxOff) {
+                $maxOff = $offCount;
+            }
+
+            $days[] = [
+                'day' => $dayShort[$offset],
+                'fullDay' => $dayFull[$offset],
+                'date' => $dateStr,
+                'availableCount' => $availableCount,
+                'offCount' => $offCount,
+                'presentCount' => $presentCount,
+                'totalMembers' => $totalMembers,
+                'isToday' => $dateStr === $today,
+            ];
+        }
+
+        if ($totalMembers === 0) {
+            $notice = 'Belum ada anggota tim yang terdaftar di divisi Anda.';
+        } elseif ($maxOff === 0) {
+            $notice = "Seluruh {$totalMembers} anggota dijadwalkan hadir minggu ini.";
+        } else {
+            $peakDays = array_values(array_map(
+                fn ($d) => $d['fullDay'],
+                array_filter($days, fn ($d) => $d['offCount'] === $maxOff)
+            ));
+            $dayLabel = count($peakDays) > 1
+                ? $peakDays[0].'–'.$peakDays[count($peakDays) - 1]
+                : $peakDays[0];
+            $notice = "{$dayLabel}: {$maxOff} anggota dijadwalkan tidak hadir.";
+        }
+
+        return [
+            'days' => $days,
+            'rangeLabel' => $rangeLabel,
+            'notice' => $notice,
         ];
     }
 

@@ -1,76 +1,56 @@
 import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
-import { formatDate } from '../utils/formatters.js';
+import SpvOverview from '../components/spv/SpvOverview.jsx';
 
 const SpvTeam = () => {
+  const [searchParams] = useSearchParams();
+  const searchQuery = searchParams.get('search') || '';
   const [loading, setLoading] = useState(true);
-  const [department, setDepartment] = useState('');
-  const [members, setMembers] = useState([]);
+  const [dashboardData, setDashboardData] = useState(null);
+  const [allAttendanceRows, setAllAttendanceRows] = useState([]);
   const [error, setError] = useState('');
 
   useEffect(() => {
-    const fetchTeam = async () => {
+    const fetchTeamView = async () => {
       try {
-        const res = await api.getSpvTeam();
-        setDepartment(res.data?.department || '');
-        setMembers(res.data?.members || []);
+        const [dashRes, todayRes] = await Promise.all([
+          api.getSpvDashboard(),
+          api.getSpvAttendanceToday(),
+        ]);
+        setDashboardData(dashRes.data || null);
+        setAllAttendanceRows(todayRes.data || []);
       } catch (err) {
-        setError(err.message || 'Gagal memuat data tim');
+        setError(err.message || 'Gagal memuat data anggota tim');
       } finally {
         setLoading(false);
       }
     };
 
-    fetchTeam();
+    fetchTeamView();
   }, []);
 
+  if (loading) {
+    return <div className="page"><p className="panel-note">Memuat anggota tim...</p></div>;
+  }
+
+  if (error) {
+    return <div className="page"><div className="alert error">{error}</div></div>;
+  }
+
+  const department = dashboardData?.spv?.department;
+
   return (
-    <div className="page">
-      <div className="page-header">
-        <div>
-          <div className="eyebrow">Portal SPV &middot; Divisi {department || '-'}</div>
-          <h1 className="page-title">Data Tim</h1>
-          <p className="page-subtitle">Daftar anggota karyawan aktif dalam tanggung jawab divisi Anda (hanya baca).</p>
-        </div>
-      </div>
-
-      {error && <div className="alert error" style={{ marginBottom: '1rem' }}>{error}</div>}
-
-      <section className="panel">
-        {loading ? (
-          <p className="panel-note">Memuat anggota tim...</p>
-        ) : members.length === 0 ? (
-          <p className="panel-note">Belum ada anggota tim di divisi Anda.</p>
-        ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>NIP</th>
-                <th>Nama Lengkap</th>
-                <th>Jabatan</th>
-                <th>Email</th>
-                <th>No. Telepon</th>
-                <th>Tanggal Masuk</th>
-                <th>Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {members.map((member) => (
-                <tr key={member.id}>
-                  <td><strong>{member.nip}</strong></td>
-                  <td>{member.fullName}</td>
-                  <td>{member.position || '-'}</td>
-                  <td>{member.email || '-'}</td>
-                  <td>{member.phone || '-'}</td>
-                  <td>{formatDate(member.joinDate)}</td>
-                  <td><span className={`status-badge status-${member.status}`}>{member.status}</span></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-    </div>
+    <SpvOverview
+      data={dashboardData}
+      title="Anggota tim"
+      subtitle={`Pantau status kehadiran anggota tim${department ? ` ${department}` : ' Anda'}.`}
+      showAvailability={false}
+      inlineKpiFilter
+      attendanceRows={allAttendanceRows}
+      searchQuery={searchQuery}
+      recapLinkTo="/riwayat-kehadiran"
+    />
   );
 };
 

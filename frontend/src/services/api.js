@@ -124,6 +124,7 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),
+  getSpvSettings: () => request('/spv/settings'),
 
   // HRD API
   getHrdDashboard: () => request('/hrd/dashboard'),

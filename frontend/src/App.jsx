@@ -11,6 +11,8 @@ import SubmissionStatus from './pages/SubmissionStatus.jsx';
 import SpvAttendanceMonitoring from './pages/SpvAttendanceMonitoring.jsx';
 import SpvAttendanceHistory from './pages/SpvAttendanceHistory.jsx';
 import SpvLeaveList from './pages/SpvLeaveList.jsx';
+import SpvSettings from './pages/SpvSettings.jsx';
+import SpvTeam from './pages/SpvTeam.jsx';
 import SpvTeamReport from './pages/SpvTeamReport.jsx';
 import HrdEmployees from './pages/HrdEmployees.jsx';
 import HrdFaceRegistration from './pages/HrdFaceRegistration.jsx';
@@ -59,12 +61,13 @@ function App() {
 
          {/* Menu SPV (Section 6.2) */}
         <Route path="absensi-saya" element={<RoleGuard allowedRoles={['spv']}><FaceAttendance /></RoleGuard>} />
-        <Route path="data-tim" element={<RoleGuard allowedRoles={['spv']}><Dashboard variant="team" /></RoleGuard>} />
+        <Route path="data-tim" element={<RoleGuard allowedRoles={['spv']}><SpvTeam /></RoleGuard>} />
         <Route path="monitoring-absensi" element={<RoleGuard allowedRoles={['spv']}><SpvAttendanceMonitoring /></RoleGuard>} />
         <Route path="riwayat-kehadiran" element={<RoleGuard allowedRoles={['spv']}><SpvAttendanceHistory /></RoleGuard>} />
         <Route path="pengajuan-cuti-tim" element={<RoleGuard allowedRoles={['spv']}><SpvLeaveList category="all" /></RoleGuard>} />
         <Route path="izin-sakit-tim" element={<RoleGuard allowedRoles={['spv']}><SpvLeaveList category="sakit" /></RoleGuard>} />
         <Route path="laporan-tim" element={<RoleGuard allowedRoles={['spv']}><SpvTeamReport /></RoleGuard>} />
+        <Route path="pengaturan" element={<RoleGuard allowedRoles={['spv']}><SpvSettings /></RoleGuard>} />
 
         {/* Menu HRD (Section 6.1) */}
         <Route path="hrd/karyawan" element={<RoleGuard allowedRoles={['hrd']}><HrdEmployees /></RoleGuard>} />

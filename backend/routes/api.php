@@ -52,6 +52,7 @@ Route::middleware('jwt')->group(function (): void {
         Route::get('/reports', [SpvController::class, 'reports']);
         Route::get('/profile', [SpvController::class, 'profile']);
         Route::put('/profile', [SpvController::class, 'updateProfile']);
+        Route::get('/settings', [SpvController::class, 'settings']);
     });
 
     // Fitur role HRD (administrator utama)

@@ -17,10 +17,11 @@ const routeTitles = {
   '/data-tim': 'Anggota tim',
   '/absensi-saya': 'Absensi saya',
   '/monitoring-absensi': 'Monitoring absensi',
-  '/riwayat-kehadiran': 'Riwayat kehadiran',
-  '/pengajuan-cuti-tim': 'Cuti & izin tim',
+  '/riwayat-kehadiran': 'Rekap kehadiran tim',
+  '/pengajuan-cuti-tim': 'Persetujuan tim',
   '/izin-sakit-tim': 'Izin sakit tim',
   '/laporan-tim': 'Laporan tim',
+  '/pengaturan': 'Pengaturan',
   '/hrd/karyawan': 'Data karyawan',
   '/hrd/face-registration': 'Face Registration',
   '/hrd/absensi': 'Monitor absensi',
@@ -140,6 +141,8 @@ const Navbar = () => {
         { label: 'Persetujuan tim', to: '/pengajuan-cuti-tim' },
         { label: 'Rekap kehadiran tim', to: '/riwayat-kehadiran' },
         { label: 'Laporan tim', to: '/laporan-tim' },
+        { label: 'Pengaturan', to: '/pengaturan' },
+        { label: 'Profil saya', to: '/profil' },
         { label: 'Informasi', to: '/informasi' },
       ];
     }
@@ -170,6 +173,11 @@ const Navbar = () => {
     }
     if (isHrd && search.trim()) {
       navigate(`/hrd/karyawan?search=${encodeURIComponent(search.trim())}`);
+      setSearch('');
+      return;
+    }
+    if (user?.role === 'spv' && search.trim()) {
+      navigate(`/data-tim?search=${encodeURIComponent(search.trim())}`);
       setSearch('');
     }
   };
@@ -215,8 +223,20 @@ const Navbar = () => {
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder={isHrd ? 'Cari karyawan atau menu...' : 'Cari menu atau bantuan...'}
-                aria-label={isHrd ? 'Cari karyawan atau menu' : 'Cari menu atau bantuan'}
+                placeholder={
+                  isHrd
+                    ? 'Cari karyawan atau menu...'
+                    : user?.role === 'spv'
+                      ? 'Cari anggota atau menu...'
+                      : 'Cari menu atau bantuan...'
+                }
+                aria-label={
+                  isHrd
+                    ? 'Cari karyawan atau menu'
+                    : user?.role === 'spv'
+                      ? 'Cari anggota atau menu'
+                      : 'Cari menu atau bantuan'
+                }
               />
               <kbd className="search-kbd">⌘ K</kbd>
             </form>

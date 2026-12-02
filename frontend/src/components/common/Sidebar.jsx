@@ -102,7 +102,7 @@ const Sidebar = () => {
       ]
     : role === 'spv'
       ? [
-          { to: '/profil', label: 'Pengaturan', icon: 'settings' },
+          { to: '/pengaturan', label: 'Pengaturan', icon: 'settings' },
           { to: '/bantuan', label: 'Pusat bantuan', icon: 'help' },
         ]
     : [
