@@ -10,7 +10,8 @@ const HrdSettings = () => {
     office_location: 'Jakarta - Kantor Pusat',
     work_start: '08:00',
     work_end: '17:00',
-    late_tolerance_minutes: 15,
+    late_tolerance_minutes: 0,
+    overtime_start: '18:00',
     annual_leave_quota: 12,
     biometric_retention_days: 365,
     allow_alternative_attendance: true,
@@ -33,7 +34,8 @@ const HrdSettings = () => {
         office_location: s.office_location || 'Jakarta - Kantor Pusat',
         work_start: s.work_start || '08:00',
         work_end: s.work_end || '17:00',
-        late_tolerance_minutes: Number(s.late_tolerance_minutes ?? 15),
+        late_tolerance_minutes: Number(s.late_tolerance_minutes ?? 0),
+        overtime_start: s.overtime_start || '18:00',
         annual_leave_quota: Number(s.annual_leave_quota ?? 12),
         biometric_retention_days: Number(s.biometric_retention_days ?? 365),
         allow_alternative_attendance: Boolean(s.allow_alternative_attendance),
@@ -217,6 +219,18 @@ const HrdSettings = () => {
                   onChange={(e) => setSettings({ ...settings, late_tolerance_minutes: e.target.value })}
                   required
                 />
+              </div>
+              <div>
+                <label className="notes-label" htmlFor="set-ot">Mulai Hitung Lembur (WIB)</label>
+                <input
+                  id="set-ot"
+                  type="time"
+                  className="notes-input"
+                  value={settings.overtime_start}
+                  onChange={(e) => setSettings({ ...settings, overtime_start: e.target.value })}
+                  required
+                />
+                <p className="panel-note" style={{ marginTop: '-0.5rem' }}>Clock out di atas jam ini dihitung lembur.</p>
               </div>
               <div>
                 <label className="notes-label" htmlFor="set-quota">Jatah Cuti Tahunan (Hari)</label>

@@ -86,6 +86,8 @@ CREATE TABLE attendances (
   clock_in TIME NULL,
   clock_out TIME NULL,
   status ENUM('present', 'late', 'sick', 'leave', 'absent') NOT NULL DEFAULT 'present',
+  late_minutes INT UNSIGNED NOT NULL DEFAULT 0,
+  overtime_minutes INT UNSIGNED NOT NULL DEFAULT 0,
   method ENUM('face', 'manual') NOT NULL DEFAULT 'face',
   liveness_passed TINYINT(1) NOT NULL DEFAULT 1,
   notes VARCHAR(255) NULL,
@@ -181,18 +183,18 @@ INSERT INTO positions (id, department_id, name, base_salary) VALUES
 INSERT INTO employees (id, nip, full_name, gender, phone, address, department_id, position_id, join_date, status) VALUES
   (1, 'EMP001', 'Jonathan', 'male', '081200000001', 'Jl. Sudirman No. 10, Jakarta', 1, 1, '2022-01-10', 'active'),
   (2, 'EMP002', 'Siti Rahma', 'female', '081200000002', 'Jl. Gatot Subroto No. 24, Jakarta', 2, 5, '2022-02-01', 'active'),
-  (3, 'EMP003', 'Budi Santoso', 'male', '081234567890', 'Jl. Ahmad Yani No. 15, Bekasi', 1, 2, '2023-01-15', 'active'),
+  (3, 'EMP003', 'Fadhel Yihua Rafael', 'male', '081234567890', 'Jl. Ahmad Yani No. 15, Bekasi', 1, 2, '2023-01-15', 'active'),
   (4, 'EMP004', 'Dewi Lestari', 'female', '081234567891', 'Jl. Diponegoro No. 8, Bandung', 1, 3, '2023-02-01', 'active'),
   (5, 'EMP005', 'Fajar Nugroho', 'male', '081234567892', 'Jl. Ahmad Dahlan No. 18, Jakarta', 1, 3, '2023-04-12', 'active'),
   (6, 'EMP006', 'Putri Anggraini', 'female', '081234567893', 'Jl. Casablanca No. 5, Jakarta', 1, 4, '2024-01-08', 'active'),
-  (7, 'EMP007', 'Dani Saputra', 'male', '081234567894', 'Jl. Margonda Raya No. 99, Depok', 1, 4, '2026-09-01', 'probation'),
-  (8, 'EMP008', 'Andi Pratama', 'male', '081234567895', 'Jl. Merdeka No. 42, Tangerang', 3, 6, '2023-03-10', 'active'),
-  (9, 'EMP009', 'Maya Sari', 'female', '081234567896', 'Jl. Kemang Raya No. 7, Jakarta', 4, 7, '2024-06-01', 'active');
+  (7, 'EMP007', 'Dani Saputra', 'male', '081234567894', 'Jl. Margonda Raya No. 99, Depok', 1, 4, '2026-09-01', 'active'),
+  (8, 'EMP008', 'Andi Pratama', 'male', '081234567895', 'Jl. Merdeka No. 42, Tangerang', 1, 3, '2023-03-10', 'active'),
+  (9, 'EMP009', 'Maya Sari', 'female', '081234567896', 'Jl. Kemang Raya No. 7, Jakarta', 1, 4, '2024-06-01', 'active');
 
 INSERT INTO users (id, employee_id, email, password_hash, role, status) VALUES
   (1, 1, 'spv@gapjoten.id', SHA2('spv123', 256), 'spv', 'active'),
   (2, 2, 'hrd@gapjoten.id', SHA2('hrd123', 256), 'hrd', 'active'),
-  (3, 3, 'budi@gapjoten.id', SHA2('karyawan123', 256), 'karyawan', 'active'),
+  (3, 3, 'fadhel@gapjoten.id', SHA2('karyawan123', 256), 'karyawan', 'active'),
   (4, 4, 'dewi@gapjoten.id', SHA2('karyawan123', 256), 'karyawan', 'active'),
   (5, 5, 'fajar@gapjoten.id', SHA2('karyawan123', 256), 'karyawan', 'active'),
   (6, 6, 'putri@gapjoten.id', SHA2('karyawan123', 256), 'karyawan', 'active'),
@@ -223,7 +225,7 @@ INSERT INTO leave_requests (id, employee_id, leave_type, start_date, end_date, r
   (6, 8, 'annual', DATE_ADD(CURDATE(), INTERVAL 4 DAY), DATE_ADD(CURDATE(), INTERVAL 5 DAY), 'Cuti divisi Finance', NULL, 'pending', NULL);
 
 INSERT INTO company_announcements (id, title, body, created_by, published_at) VALUES
-  (1, 'Kebijakan Absensi Pengenalan Wajah', 'Seluruh karyawan wajib melakukan Clock In dan Clock Out melalui menu Absensi Wajah. Batas keterlambatan adalah 15 menit setelah pukul 08:00 WIB. Jika kamera mengalami kendala, gunakan prosedur alternatif yang tersedia.', 2, DATE_SUB(NOW(), INTERVAL 2 DAY)),
+  (1, 'Kebijakan Absensi Pengenalan Wajah', 'Seluruh karyawan wajib melakukan Clock In dan Clock Out melalui menu Absensi Wajah. Batas waktu masuk adalah pukul 08:00 WIB (toleransi 0 menit; melewati pukul 08:00 WIB terhitung terlambat), dan Clock Out di atas pukul 18:00 WIB dihitung sebagai lembur. Jika kamera mengalami kendala, gunakan prosedur alternatif yang tersedia.', 2, DATE_SUB(NOW(), INTERVAL 2 DAY)),
   (2, 'Ketentuan Pengajuan Izin Sakit', 'Setiap pengajuan izin sakit wajib melampirkan surat keterangan dokter dalam format PDF, JPG, atau PNG (maksimal 2 MB) agar dapat diproses oleh HRD.', 2, DATE_SUB(NOW(), INTERVAL 1 DAY)),
   (3, 'Libur Nasional & Jadwal Operasional', 'Perusahaan libur mengikuti kalender libur nasional pemerintah. Pengajuan cuti tahunan disarankan minimal 2 hari kerja sebelumnya.', 2, NOW());
 
@@ -232,7 +234,8 @@ INSERT INTO system_settings (setting_key, setting_value, description, updated_by
   ('office_location', 'Jakarta - Kantor Pusat', 'Lokasi kantor operasional utama', 2),
   ('work_start', '08:00', 'Jam masuk kerja standar (WIB)', 2),
   ('work_end', '17:00', 'Jam pulang kerja standar (WIB)', 2),
-  ('late_tolerance_minutes', '15', 'Batas toleransi keterlambatan (menit)', 2),
+  ('late_tolerance_minutes', '0', 'Batas toleransi keterlambatan (menit)', 2),
+  ('overtime_start', '18:00', 'Batas mulai hitung lembur (WIB)', 2),
   ('annual_leave_quota', '12', 'Jatah cuti tahunan per karyawan (hari)', 2),
   ('biometric_retention_days', '365', 'Masa retensi data referensi wajah (hari)', 2),
   ('allow_alternative_attendance', '1', 'Izinkan prosedur alternatif saat kamera terkendala', 2);

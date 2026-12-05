@@ -71,6 +71,6 @@ Aplikasi web berjalan di `http://localhost:5173`.
 
 | Role | Email | Password | Keterangan |
 | :--- | :--- | :--- | :--- |
-| **Karyawan** | `budi@gapjoten.id` | `karyawan123` | Divisi Engineering |
+| **Karyawan** | `fadhel@gapjoten.id` | `karyawan123` | Divisi Engineering (Fadhel Yihua Rafael) |
 | **SPV** | `spv@gapjoten.id` | `spv123` | Supervisor Divisi Engineering |
 | **HRD** | `hrd@gapjoten.id` | `hrd123` | Administrator Utama HRD |

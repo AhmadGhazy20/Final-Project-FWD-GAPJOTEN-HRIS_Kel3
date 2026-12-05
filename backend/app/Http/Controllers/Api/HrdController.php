@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\AttendanceRuleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -18,11 +19,16 @@ class HrdController extends Controller
         'office_location' => 'Jakarta - Kantor Pusat',
         'work_start' => '08:00',
         'work_end' => '17:00',
-        'late_tolerance_minutes' => '15',
+        'late_tolerance_minutes' => '0',
+        'overtime_start' => '18:00',
         'annual_leave_quota' => '12',
         'biometric_retention_days' => '365',
         'allow_alternative_attendance' => '1',
     ];
+
+    public function __construct(private AttendanceRuleService $attendanceRules)
+    {
+    }
 
     public function dashboard(Request $request): JsonResponse
     {
@@ -789,15 +795,34 @@ class HrdController extends Controller
             ->where('date', $data['date'])
             ->first();
 
-        $payload = [
+        $rules = $this->attendanceRules->getRules();
+        $status = $data['status'];
+        $lateMinutes = 0;
+        $overtimeMinutes = 0;
+
+        if (in_array($status, ['present', 'late'], true) && $clockIn !== null) {
+            $clockInEval = $this->attendanceRules->evaluateClockIn(Carbon::parse($data['date'].' '.$clockIn), $rules);
+            $status = $clockInEval['isLate'] ? 'late' : 'present';
+            $lateMinutes = $clockInEval['lateMinutes'];
+        }
+
+        if ($clockOut !== null) {
+            $clockOutEval = $this->attendanceRules->evaluateClockOut(Carbon::parse($data['date'].' '.$clockOut), $rules);
+            $overtimeMinutes = $clockOutEval['overtimeMinutes'];
+        }
+
+        $payload = array_merge([
             'clock_in' => $clockIn,
             'clock_out' => $clockOut,
-            'status' => $data['status'],
+            'status' => $status,
             'method' => $data['method'] ?? 'manual',
             'liveness_passed' => ($data['method'] ?? 'manual') === 'face' ? 1 : 0,
             'notes' => $data['notes'] ?? 'Dicatat/dikoreksi oleh HRD',
             'updated_at' => $now,
-        ];
+        ], $this->attendanceRules->metricWritePayload([
+            'late_minutes' => $lateMinutes,
+            'overtime_minutes' => $overtimeMinutes,
+        ]));
 
         if ($existing === null) {
             DB::table('attendances')->insert(array_merge($payload, [
@@ -1180,6 +1205,7 @@ class HrdController extends Controller
             'work_start' => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'work_end' => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'late_tolerance_minutes' => ['required', 'integer', 'min:0', 'max:120'],
+            'overtime_start' => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'annual_leave_quota' => ['required', 'integer', 'min:1', 'max:60'],
             'biometric_retention_days' => ['required', 'integer', 'min:30', 'max:1825'],
             'allow_alternative_attendance' => ['required', 'boolean'],
@@ -1191,6 +1217,7 @@ class HrdController extends Controller
             'work_start' => 'Jam masuk kerja standar (WIB)',
             'work_end' => 'Jam pulang kerja standar (WIB)',
             'late_tolerance_minutes' => 'Batas toleransi keterlambatan (menit)',
+            'overtime_start' => 'Ambang mulai hitung lembur (WIB)',
             'annual_leave_quota' => 'Jatah cuti tahunan per karyawan (hari)',
             'biometric_retention_days' => 'Masa retensi data referensi wajah (hari)',
             'allow_alternative_attendance' => 'Izinkan prosedur alternatif saat kamera terkendala',
@@ -1575,6 +1602,13 @@ class HrdController extends Controller
         $merged['annual_leave_quota'] = (int) $merged['annual_leave_quota'];
         $merged['biometric_retention_days'] = (int) $merged['biometric_retention_days'];
         $merged['allow_alternative_attendance'] = (string) $merged['allow_alternative_attendance'] === '1';
+
+        $rules = $this->attendanceRules->getRules();
+        $merged['work_start'] = $rules['workStart'];
+        $merged['work_end'] = $rules['workEnd'];
+        $merged['late_tolerance_minutes'] = $rules['lateToleranceMinutes'];
+        $merged['late_deadline'] = $rules['lateDeadline'];
+        $merged['overtime_start'] = $rules['overtimeStart'];
 
         return $merged;
     }

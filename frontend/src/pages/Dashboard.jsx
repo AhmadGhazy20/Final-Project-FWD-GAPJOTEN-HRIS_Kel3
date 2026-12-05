@@ -533,6 +533,7 @@ const Dashboard = ({ variant = 'default' }) => {
   const weekly = data?.weeklyAttendance || [];
   const latestLeave = (data?.recentLeaves || [])[0] || null;
   const latestAnnouncement = (data?.announcements || [])[0] || null;
+  const attendanceSettings = data?.attendanceSettings || data?.settings || {};
 
   const firstName = (profile.fullName || user?.name || 'Karyawan').split(' ')[0];
   const todayLongDate = new Intl.DateTimeFormat('id-ID', {
@@ -585,7 +586,7 @@ const Dashboard = ({ variant = 'default' }) => {
           </div>
 
           <h2 className="clock-hero-headline">{heroHeadline}</h2>
-          <p className="clock-hero-shift">Shift reguler 08:00&ndash;17:00 &bull; {profile.department || 'Kantor pusat'}</p>
+          <p className="clock-hero-shift">Shift reguler {attendanceSettings?.workStart || '08:00'}&ndash;{attendanceSettings?.workEnd || '17:00'} &bull; Lembur setelah {attendanceSettings?.overtimeStart || '18:00'} &bull; {profile.department || 'Kantor pusat'}</p>
 
           <div className="clock-hero-metrics">
             <div className="clock-metric-box">

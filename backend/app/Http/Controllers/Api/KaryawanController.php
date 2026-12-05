@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Services\AttendanceRuleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -12,9 +13,11 @@ use Illuminate\Support\Facades\Storage;
 
 class KaryawanController extends Controller
 {
-    private const WORK_START = '08:00';
-    private const LATE_TOLERANCE_MINUTES = 15;
     private const FACE_MATCH_THRESHOLD = 60.0;
+
+    public function __construct(private AttendanceRuleService $attendanceRules)
+    {
+    }
 
     public function dashboard(Request $request): JsonResponse
     {
@@ -175,6 +178,8 @@ class KaryawanController extends Controller
             ->where('status', 'active')
             ->first(['consent_at', 'retention_until']);
 
+        $rules = $this->attendanceRules->getRules();
+
         return response()->json([
             'success' => true,
             'data' => [
@@ -186,8 +191,11 @@ class KaryawanController extends Controller
                     'retentionUntil' => $faceReg?->retention_until,
                 ],
                 'settings' => [
-                    'workStart' => $this->workStartSetting(),
-                    'lateToleranceMinutes' => $this->lateToleranceSetting(),
+                    'workStart' => $rules['workStart'],
+                    'workEnd' => $rules['workEnd'],
+                    'lateToleranceMinutes' => $rules['lateToleranceMinutes'],
+                    'lateDeadline' => $rules['lateDeadline'],
+                    'overtimeStart' => $rules['overtimeStart'],
                     'allowAlternativeAttendance' => $this->allowAlternativeAttendanceSetting(),
                 ],
             ],
@@ -279,11 +287,17 @@ class KaryawanController extends Controller
         }
 
         $now = now();
-        $status = $now->greaterThan($this->lateDeadline()) ? 'late' : 'present';
+        $rules = $this->attendanceRules->getRules();
+        $clockInEval = $this->attendanceRules->evaluateClockIn($now, $rules);
+        $status = $clockInEval['isLate'] ? 'late' : 'present';
         $notes = $data['notes'] ?? ($method === 'manual' ? 'Absensi alternatif tanpa kamera' : null);
+        $metricPayload = $this->attendanceRules->metricWritePayload([
+            'late_minutes' => $clockInEval['lateMinutes'],
+            'overtime_minutes' => 0,
+        ]);
 
         if ($existing === null) {
-            DB::table('attendances')->insert([
+            DB::table('attendances')->insert(array_merge([
                 'employee_id' => $employee->id,
                 'date' => $todayDate,
                 'clock_in' => $now->format('H:i:s'),
@@ -293,16 +307,16 @@ class KaryawanController extends Controller
                 'notes' => $notes,
                 'created_at' => $now,
                 'updated_at' => $now,
-            ]);
+            ], $metricPayload));
         } else {
-            DB::table('attendances')->where('id', $existing->id)->update([
+            DB::table('attendances')->where('id', $existing->id)->update(array_merge([
                 'clock_in' => $now->format('H:i:s'),
                 'status' => $status,
                 'method' => $method,
                 'liveness_passed' => $livenessPassed ? 1 : 0,
                 'notes' => $notes,
                 'updated_at' => $now,
-            ]);
+            ], $metricPayload));
         }
 
         $saved = DB::table('attendances')
@@ -383,11 +397,21 @@ class KaryawanController extends Controller
         }
 
         $now = now();
-        DB::table('attendances')->where('id', $existing->id)->update([
-            'clock_out' => $now->format('H:i:s'),
-            'notes' => $data['notes'] ?? $existing->notes,
-            'updated_at' => $now,
+        $rules = $this->attendanceRules->getRules();
+        $clockOutEval = $this->attendanceRules->evaluateClockOut($now, $rules);
+        $noteParts = array_filter([
+            $data['notes'] ?? $existing->notes,
+            $clockOutEval['isOvertime'] ? 'Lembur '.intdiv($clockOutEval['overtimeMinutes'], 60).'j '.($clockOutEval['overtimeMinutes'] % 60).'m' : null,
         ]);
+        $metricPayload = $this->attendanceRules->metricWritePayload([
+            'overtime_minutes' => $clockOutEval['overtimeMinutes'],
+        ]);
+
+        DB::table('attendances')->where('id', $existing->id)->update(array_merge([
+            'clock_out' => $now->format('H:i:s'),
+            'notes' => empty($noteParts) ? null : implode(' | ', array_unique($noteParts)),
+            'updated_at' => $now,
+        ], $metricPayload));
 
         $saved = DB::table('attendances')->where('id', $existing->id)->first();
 
@@ -596,11 +620,18 @@ class KaryawanController extends Controller
                 'notes' => null,
                 'elapsedSeconds' => null,
                 'elapsedMinutes' => null,
+                'isOvertime' => false,
+                'overtimeSeconds' => 0,
+                'overtimeMinutes' => 0,
+                'lateSeconds' => 0,
+                'lateMinutes' => 0,
                 'serverTime' => $serverTime,
             ];
         }
 
         $elapsedSeconds = $this->calculateElapsedSeconds($row);
+        $rules = $this->attendanceRules->getRules();
+        $metrics = $this->attendanceRules->metricsForRow($row, $rules);
 
         return [
             'id' => (int) $row->id,
@@ -613,6 +644,11 @@ class KaryawanController extends Controller
             'notes' => $row->notes,
             'elapsedSeconds' => $elapsedSeconds,
             'elapsedMinutes' => $elapsedSeconds !== null ? intdiv($elapsedSeconds, 60) : null,
+            'isOvertime' => $metrics['isOvertime'],
+            'overtimeSeconds' => $metrics['overtimeSeconds'],
+            'overtimeMinutes' => $metrics['overtimeMinutes'],
+            'lateSeconds' => $metrics['lateSeconds'],
+            'lateMinutes' => $metrics['lateMinutes'],
             'serverTime' => $serverTime,
         ];
     }
@@ -647,25 +683,7 @@ class KaryawanController extends Controller
         ];
     }
 
-    private function lateDeadline(): Carbon
-    {
-        return Carbon::createFromTimeString($this->workStartSetting())
-            ->addMinutes($this->lateToleranceSetting());
-    }
 
-    private function workStartSetting(): string
-    {
-        $val = DB::table('system_settings')->where('setting_key', 'work_start')->value('setting_value');
-
-        return is_string($val) && preg_match('/^\d{2}:\d{2}$/', $val) ? $val : self::WORK_START;
-    }
-
-    private function lateToleranceSetting(): int
-    {
-        $val = DB::table('system_settings')->where('setting_key', 'late_tolerance_minutes')->value('setting_value');
-
-        return is_numeric($val) ? (int) $val : self::LATE_TOLERANCE_MINUTES;
-    }
 
     private function annualLeaveQuota(): int
     {
