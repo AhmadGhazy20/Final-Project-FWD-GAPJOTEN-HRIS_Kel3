@@ -219,6 +219,8 @@ const FaceAttendance = () => {
   const { formattedDuration: liveDuration } = useLiveDuration(!isSpv ? today : null);
   const faceReg = data?.faceRegistration || {};
   const allowAlternative = data?.settings?.allowAlternativeAttendance ?? true;
+  const lateDeadline = data?.settings?.lateDeadline || '08:00';
+  const overtimeStart = data?.settings?.overtimeStart || '18:00';
   const hasClockIn = Boolean(today.clockIn);
   const hasClockOut = Boolean(today.clockOut);
   const readyForSubmit = useAlternative || livenessVerified;
@@ -248,7 +250,7 @@ const FaceAttendance = () => {
         <section className="hero-card">
           <div>
             <h2 className="hero-title">{formattedToday}</h2>
-            <p className="hero-subtitle">Waktu acuan dicatat oleh server &middot; Batas telat 08:15 WIB</p>
+            <p className="hero-subtitle">Waktu acuan dicatat oleh server &middot; Batas telat {lateDeadline} WIB &middot; Lembur &gt; {overtimeStart} WIB</p>
           </div>
           <div className="clock-display">
             {now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
@@ -508,6 +510,16 @@ const FaceAttendance = () => {
               <div className="detail-item">
                 <span>Durasi Berjalan</span>
                 <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{liveDuration}</strong>
+              </div>
+              <div className="detail-item">
+                <span>Keterangan Lembur</span>
+                <strong>
+                  {today.isOvertime
+                    ? `Lembur (${today.overtimeMinutes > 0 ? `${today.overtimeMinutes} mnt` : `${today.overtimeSeconds} dtk`})`
+                    : today.clockOut
+                      ? 'Tidak Lembur'
+                      : `Mulai > ${overtimeStart} WIB`}
+                </strong>
               </div>
               <div className="detail-item">
                 <span>Registrasi Wajah HRD</span>

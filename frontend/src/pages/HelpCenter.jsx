@@ -131,7 +131,7 @@ const HelpCenter = () => {
           </div>
           <div className="detail-grid">
             <div className="detail-item"><span>Email HRD</span><strong>hrd@gapjoten.id</strong></div>
-            <div className="detail-item"><span>Jam Operasional</span><strong>08:00 - 17:00 WIB</strong></div>
+            <div className="detail-item"><span>Jam Operasional</span><strong>08:00 - 17:00 WIB (Telat &gt; 08:00 &middot; Lembur &gt; 18:00)</strong></div>
           </div>
         </section>
       </div>
