@@ -7,7 +7,6 @@ use App\Services\JwtService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 
 class AuthController extends Controller
 {
@@ -39,76 +38,6 @@ class AuthController extends Controller
                 'token' => $this->jwtService->encode($publicUser),
             ],
         ]);
-    }
-
-    public function register(Request $request): JsonResponse
-    {
-        $data = $request->validate([
-            'name' => ['required', 'string', 'max:150'],
-            'email' => ['required', 'email', 'max:150'],
-            'password' => ['required', 'string', 'min:6'],
-            'gender' => ['sometimes', 'string', 'in:male,female'],
-            'phone' => ['nullable', 'string', 'max:20'],
-            'address' => ['nullable', 'string', 'max:500'],
-        ]);
-
-        if (DB::table('users')->where('email', $data['email'])->exists()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Email sudah terdaftar',
-            ], 409);
-        }
-
-        $result = DB::transaction(function () use ($data): array {
-            $nextNumber = (int) DB::table('employees')
-                ->selectRaw('COALESCE(MAX(CAST(SUBSTRING(nip, 4) AS UNSIGNED)), 0) + 1 AS next_number')
-                ->value('next_number');
-
-            $nip = 'EMP'.str_pad((string) $nextNumber, 3, '0', STR_PAD_LEFT);
-
-            $employeeId = (int) DB::table('employees')->insertGetId([
-                'nip' => $nip,
-                'full_name' => $data['name'],
-                'gender' => $data['gender'] ?? 'male',
-                'phone' => $data['phone'] ?? null,
-                'address' => $data['address'] ?? null,
-                'department_id' => 1,
-                'position_id' => 2,
-                'join_date' => now()->toDateString(),
-                'status' => 'active',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            $userId = (int) DB::table('users')->insertGetId([
-                'employee_id' => $employeeId,
-                'email' => $data['email'],
-                'password_hash' => Hash::make($data['password']),
-                'role' => 'karyawan',
-                'status' => 'active',
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]);
-
-            return ['user_id' => $userId, 'employee_id' => $employeeId, 'nip' => $nip];
-        });
-
-        return response()->json([
-            'success' => true,
-            'message' => 'User registered successfully',
-            'data' => [
-                'id' => $result['user_id'],
-                'employeeId' => $result['employee_id'],
-                'nip' => $result['nip'],
-                'name' => $data['name'],
-                'email' => $data['email'],
-                'role' => 'karyawan',
-                'status' => 'active',
-                'departmentId' => 1,
-                'department' => 'Engineering',
-                'position' => 'Senior Frontend Dev',
-            ],
-        ], 201);
     }
 
     public function profile(Request $request): JsonResponse

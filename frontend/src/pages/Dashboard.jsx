@@ -48,7 +48,82 @@ const weeklyTileCaption = (day) => {
   return 'Belum tercatat';
 };
 
-const Dashboard = ({ variant = 'default' }) => {
+const DISCIPLINE_TIERS = [
+  { key: 'safe', label: 'Aman (0x)' },
+  { key: 'warning', label: 'Peringatan (1–2x)' },
+  { key: 'sp1', label: 'SP 1 (3–4x)' },
+  { key: 'sp2', label: 'SP 2 (5–6x)' },
+  { key: 'sp3', label: 'SP 3 (≥7x)' },
+];
+
+const buildDisciplineFallback = (lateCount = 0, totalLateMinutes = 0) => {
+  if (lateCount <= 0) {
+    return {
+      code: 'safe',
+      label: 'Aman',
+      tone: 'safe',
+      message: 'Kedisiplinan sangat baik — belum ada keterlambatan bulan ini.',
+    };
+  }
+  if (lateCount <= 2) {
+    return {
+      code: 'warning',
+      label: 'Peringatan Ringan',
+      tone: 'warning',
+      message: 'Pengingat kedisiplinan: hindari terlambat mencapai 3 kali agar tidak terkena SP 1.',
+    };
+  }
+  if (lateCount <= 4) {
+    return {
+      code: 'sp1',
+      label: 'SP 1',
+      tone: 'sp1',
+      message: 'Surat Peringatan 1 aktif bulan ini (3–4x terlambat). Masuk daftar evaluasi SPV.',
+    };
+  }
+  if (lateCount <= 6) {
+    return {
+      code: 'sp2',
+      label: 'SP 2',
+      tone: 'sp2',
+      message: 'Surat Peringatan 2 aktif bulan ini (5–6x terlambat). Memerlukan pembinaan SPV & HRD.',
+    };
+  }
+  return {
+    code: 'sp3',
+    label: 'SP 3',
+    tone: 'sp3',
+    totalLateMinutes,
+    message: 'Surat Peringatan 3 aktif bulan ini (≥ 7x terlambat). Ditindaklanjuti resmi oleh HRD.',
+  };
+};
+
+const formatMonthlyOvertime = (monthly = {}) => {
+  const mins = Number(monthly.overtimeMinutes || 0);
+  const secs = Number(monthly.overtimeSeconds || 0);
+  const days = Number(monthly.overtimeDays || 0);
+
+  if (mins === 0 && secs > 0) {
+    return { value: '<1', unit: 'mnt', sub: `${days} hari lembur`, compact: false };
+  }
+  if (mins <= 0) {
+    return { value: '0', unit: 'jam', sub: '', compact: false };
+  }
+  if (mins < 60) {
+    return { value: String(mins), unit: 'mnt', sub: `${days} hari lembur`, compact: false };
+  }
+  if (mins % 60 === 0) {
+    return { value: String(mins / 60), unit: 'jam', sub: `${days} hari lembur`, compact: false };
+  }
+  return {
+    value: `${Math.floor(mins / 60)}j ${mins % 60}m`,
+    unit: '',
+    sub: `${days} hari lembur`,
+    compact: true,
+  };
+};
+
+const Dashboard = () => {
   const { user } = useAuth();
   const role = user?.role;
   const [loading, setLoading] = useState(true);
@@ -510,18 +585,13 @@ const Dashboard = ({ variant = 'default' }) => {
   }
 
   if (role === 'spv') {
-    const isTeamPage = variant === 'team';
     const department = data?.spv?.department;
 
     return (
       <SpvOverview
         data={data}
-        title={isTeamPage ? 'Anggota tim' : 'Ringkasan tim'}
-        subtitle={
-          isTeamPage
-            ? `Pantau status kehadiran anggota tim ${department || 'Anda'}.`
-            : `Tinjau ringkasan kehadiran dan ketersediaan tim${department ? ` ${department}` : ''}.`
-        }
+        title="Ringkasan tim"
+        subtitle={`Tinjau ringkasan kehadiran dan ketersediaan tim${department ? ` ${department}` : ''}.`}
       />
     );
   }
@@ -560,6 +630,10 @@ const Dashboard = ({ variant = 'default' }) => {
   const latestLeaveCode = latestLeave
     ? `CUT-${new Date(latestLeave.startDate).getFullYear()}-${String(latestLeave.id).padStart(4, '0')}`
     : '';
+  const lateCount = Number(monthly.late || 0);
+  const totalLateMinutes = Number(monthly.totalLateMinutes || 0);
+  const discipline = monthly.discipline || buildDisciplineFallback(lateCount, totalLateMinutes);
+  const otSummary = formatMonthlyOvertime(monthly);
 
   return (
     <div className="page karyawan-home">
@@ -618,16 +692,29 @@ const Dashboard = ({ variant = 'default' }) => {
               <div className="summary-metric">
                 <span className="summary-metric-label">Hadir</span>
                 <div className="summary-metric-val">
-                  <strong>{(monthly.present || 0) + (monthly.late || 0)}</strong>
+                  <strong>{(monthly.present || 0) + lateCount}</strong>
                   <span>hari</span>
                 </div>
               </div>
               <div className="summary-metric">
                 <span className="summary-metric-label">Terlambat</span>
-                <div className="summary-metric-val">
-                  <strong>{monthly.late || 0}</strong>
+                <div className={`summary-metric-val${lateCount > 0 ? ' warn' : ''}`}>
+                  <strong>{lateCount}</strong>
                   <span>kali</span>
                 </div>
+                {totalLateMinutes > 0 && (
+                  <small className="summary-metric-sub">Total {totalLateMinutes} mnt</small>
+                )}
+              </div>
+              <div className="summary-metric">
+                <span className="summary-metric-label">Total lembur</span>
+                <div className={`summary-metric-val violet${otSummary.compact ? ' compact' : ''}`}>
+                  <strong>{otSummary.value}</strong>
+                  {otSummary.unit && <span>{otSummary.unit}</span>}
+                </div>
+                {otSummary.sub && (
+                  <small className="summary-metric-sub">{otSummary.sub}</small>
+                )}
               </div>
               <div className="summary-metric">
                 <span className="summary-metric-label">Sisa cuti</span>
@@ -635,6 +722,27 @@ const Dashboard = ({ variant = 'default' }) => {
                   <strong>{monthly.remainingLeaveDays ?? 12}</strong>
                   <span>hari</span>
                 </div>
+              </div>
+            </div>
+
+            <div className={`discipline-banner tone-${discipline.tone || 'safe'}`}>
+              <div className="discipline-banner-head">
+                <span className="discipline-banner-title">
+                  <span className="discipline-dot" />
+                  Status Kedisiplinan Bulan Ini
+                </span>
+                <span className="discipline-badge">{discipline.label}</span>
+              </div>
+              <p className="discipline-banner-msg">{discipline.message}</p>
+              <div className="discipline-tiers">
+                {DISCIPLINE_TIERS.map((tier) => (
+                  <span
+                    key={tier.key}
+                    className={`discipline-tier-chip${tier.key === discipline.code ? ' is-current' : ''}`}
+                  >
+                    {tier.label}
+                  </span>
+                ))}
               </div>
             </div>
           </section>

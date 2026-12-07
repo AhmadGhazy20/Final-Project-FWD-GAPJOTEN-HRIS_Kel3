@@ -17,7 +17,6 @@ Route::get('/health', function (): JsonResponse {
 });
 
 Route::post('/auth/login', [AuthController::class, 'login']);
-Route::post('/auth/register', [AuthController::class, 'register']);
 
 Route::middleware('jwt')->group(function (): void {
     Route::get('/auth/profile', [AuthController::class, 'profile']);
@@ -34,6 +33,7 @@ Route::middleware('jwt')->group(function (): void {
         Route::post('/attendance/clock-out', [KaryawanController::class, 'clockOut']);
         Route::get('/leave-requests', [KaryawanController::class, 'leaveRequests']);
         Route::post('/leave-requests', [KaryawanController::class, 'submitLeaveRequest']);
+        Route::delete('/leave-requests/{id}', [KaryawanController::class, 'cancelLeaveRequest'])->whereNumber('id');
         Route::get('/profile', [KaryawanController::class, 'profile']);
         Route::put('/profile', [KaryawanController::class, 'updateProfile']);
     });

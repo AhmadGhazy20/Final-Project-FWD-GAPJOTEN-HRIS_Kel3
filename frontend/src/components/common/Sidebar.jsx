@@ -37,10 +37,15 @@ const Sidebar = () => {
 
   useEffect(() => {
     if (role === 'karyawan') {
-      api.getKaryawanLeaves({ status: 'pending' })
-        .then((res) => setPendingCount((res.data || []).length))
-        .catch(() => {});
-      return undefined;
+      const fetchPendingLeaves = () => {
+        api.getKaryawanLeaves({ status: 'pending' })
+          .then((res) => setPendingCount((res.data || []).length))
+          .catch(() => {});
+      };
+
+      fetchPendingLeaves();
+      window.addEventListener('karyawan-counts-updated', fetchPendingLeaves);
+      return () => window.removeEventListener('karyawan-counts-updated', fetchPendingLeaves);
     }
 
     if (role === 'hrd') {
@@ -107,7 +112,6 @@ const Sidebar = () => {
         ]
     : [
         { to: '/informasi', label: 'Informasi', icon: 'info' },
-        ...(role === 'spv' ? [{ to: '/profil', label: 'Profil saya', icon: 'user' }] : []),
         { to: '/bantuan', label: 'Pusat bantuan', icon: 'help' },
       ];
 
@@ -155,23 +159,19 @@ const Sidebar = () => {
         ))}
       </nav>
 
-      {prefMenu.length > 0 && (
-        <>
-          <div className="sidebar-section-label" style={{ marginTop: '1rem' }}>PREFERENSI</div>
-          <nav className="sidebar-nav">
-            {prefMenu.map((link) => (
-              <NavLink
-                key={link.to}
-                to={link.to}
-                className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
-              >
-                <span className="sidebar-icon"><NavIcon name={link.icon} /></span>
-                <span className="sidebar-label-text">{link.label}</span>
-              </NavLink>
-            ))}
-          </nav>
-        </>
-      )}
+      <div className="sidebar-section-label" style={{ marginTop: '1rem' }}>PREFERENSI</div>
+      <nav className="sidebar-nav">
+        {prefMenu.map((link) => (
+          <NavLink
+            key={link.to}
+            to={link.to}
+            className={({ isActive }) => `sidebar-link${isActive ? ' active' : ''}`}
+          >
+            <span className="sidebar-icon"><NavIcon name={link.icon} /></span>
+            <span className="sidebar-label-text">{link.label}</span>
+          </NavLink>
+        ))}
+      </nav>
 
       <div className="sidebar-footer">
         <div className="trust-card">

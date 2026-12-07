@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
-import { attendanceStatusLabel, formatDate } from '../utils/formatters.js';
+import {
+  attendanceStatusLabel,
+  formatDate,
+  formatLiveDuration,
+  formatMinutesShort,
+} from '../utils/formatters.js';
 
 const AttendanceHistory = () => {
   const [loading, setLoading] = useState(true);
@@ -76,30 +81,58 @@ const AttendanceHistory = () => {
         ) : history.length === 0 ? (
           <p className="panel-note">Tidak ada data absensi untuk periode ini.</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Tanggal</th>
-                <th>Clock In</th>
-                <th>Clock Out</th>
-                <th>Metode</th>
-                <th>Status</th>
-                <th>Catatan</th>
-              </tr>
-            </thead>
-            <tbody>
-              {history.map((row) => (
-                <tr key={row.id}>
-                  <td>{formatDate(row.date)}</td>
-                  <td>{row.clockIn || '-'}</td>
-                  <td>{row.clockOut || '-'}</td>
-                  <td>{row.method ? row.method.toUpperCase() : '-'}</td>
-                  <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
-                  <td>{row.notes || '-'}</td>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Tanggal</th>
+                  <th>Clock In</th>
+                  <th>Clock Out</th>
+                  <th>Durasi Kerja</th>
+                  <th>Telat</th>
+                  <th>Lembur</th>
+                  <th>Metode</th>
+                  <th>Status</th>
+                  <th>Catatan</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {history.map((row) => (
+                  <tr key={row.id}>
+                    <td>{formatDate(row.date)}</td>
+                    <td>{row.clockIn ? String(row.clockIn).slice(0, 8) : '-'}</td>
+                    <td>{row.clockOut ? String(row.clockOut).slice(0, 8) : '-'}</td>
+                    <td style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                      {row.elapsedSeconds !== null && row.elapsedSeconds !== undefined
+                        ? formatLiveDuration(row.elapsedSeconds)
+                        : '-'}
+                    </td>
+                    <td>
+                      {row.status === 'late' ? (
+                        <span className="status-badge status-late">
+                          {formatMinutesShort(row.lateMinutes, row.lateSeconds)}
+                        </span>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                    <td>
+                      {row.isOvertime ? (
+                        <span className="status-badge status-overtime">
+                          +{formatMinutesShort(row.overtimeMinutes, row.overtimeSeconds)}
+                        </span>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                    <td>{row.method ? row.method.toUpperCase() : '-'}</td>
+                    <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
+                    <td>{row.notes || '-'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

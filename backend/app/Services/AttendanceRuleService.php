@@ -90,11 +90,17 @@ class AttendanceRuleService
     public function evaluateClockOut(Carbon $clockOutAt, ?array $rules = null): array
     {
         $rules ??= $this->getRules();
+        $workEndAt = Carbon::parse($clockOutAt->toDateString().' '.$rules['workEnd'].':00');
+        $isEarly = $clockOutAt->lessThan($workEndAt);
+        $earlyMinutes = $isEarly ? max((int) $clockOutAt->diffInMinutes($workEndAt, false), 0) : 0;
+
         $threshold = $this->overtimeStartAt($clockOutAt->toDateString(), $rules);
         $isOvertime = $clockOutAt->greaterThan($threshold);
         $overtimeSeconds = $isOvertime ? max((int) $threshold->diffInSeconds($clockOutAt, false), 0) : 0;
 
         return [
+            'isEarly' => $isEarly,
+            'earlyMinutes' => $earlyMinutes,
             'isOvertime' => $isOvertime,
             'overtimeSeconds' => $overtimeSeconds,
             'overtimeMinutes' => intdiv($overtimeSeconds, 60),
@@ -152,6 +158,73 @@ class AttendanceRuleService
     }
 
     /**
+     * Determine monthly discipline/punishment level from accumulated late count.
+     */
+    public function evaluateDiscipline(int $lateCount, int $totalLateMinutes = 0): array
+    {
+        $count = max($lateCount, 0);
+        $minutes = max($totalLateMinutes, 0);
+
+        if ($count === 0) {
+            return [
+                'code' => 'safe',
+                'label' => 'Aman',
+                'tone' => 'safe',
+                'lateCount' => 0,
+                'totalLateMinutes' => 0,
+                'nextThreshold' => 1,
+                'message' => 'Kedisiplinan sangat baik — belum ada keterlambatan bulan ini.',
+            ];
+        }
+
+        if ($count <= 2) {
+            return [
+                'code' => 'warning',
+                'label' => 'Peringatan Ringan',
+                'tone' => 'warning',
+                'lateCount' => $count,
+                'totalLateMinutes' => $minutes,
+                'nextThreshold' => 3,
+                'message' => 'Pengingat kedisiplinan: hindari terlambat mencapai 3 kali agar tidak terkena SP 1.',
+            ];
+        }
+
+        if ($count <= 4) {
+            return [
+                'code' => 'sp1',
+                'label' => 'SP 1',
+                'tone' => 'sp1',
+                'lateCount' => $count,
+                'totalLateMinutes' => $minutes,
+                'nextThreshold' => 5,
+                'message' => 'Surat Peringatan 1 aktif bulan ini (3–4x terlambat). Masuk daftar evaluasi SPV.',
+            ];
+        }
+
+        if ($count <= 6) {
+            return [
+                'code' => 'sp2',
+                'label' => 'SP 2',
+                'tone' => 'sp2',
+                'lateCount' => $count,
+                'totalLateMinutes' => $minutes,
+                'nextThreshold' => 7,
+                'message' => 'Surat Peringatan 2 aktif bulan ini (5–6x terlambat). Memerlukan pembinaan SPV & HRD.',
+            ];
+        }
+
+        return [
+            'code' => 'sp3',
+            'label' => 'SP 3',
+            'tone' => 'sp3',
+            'lateCount' => $count,
+            'totalLateMinutes' => $minutes,
+            'nextThreshold' => null,
+            'message' => 'Surat Peringatan 3 aktif bulan ini (≥ 7x terlambat). Ditindaklanjuti resmi oleh HRD.',
+        ];
+    }
+
+    /**
      * Filter metric columns so writes never fail if optional schema columns are absent.
      */
     public function metricWritePayload(array $metrics): array
@@ -162,6 +235,11 @@ class AttendanceRuleService
         }
         if ($this->hasAttendanceColumn('overtime_minutes') && array_key_exists('overtime_minutes', $metrics)) {
             $payload['overtime_minutes'] = max((int) $metrics['overtime_minutes'], 0);
+        }
+        if ($this->hasAttendanceColumn('face_match_score') && array_key_exists('face_match_score', $metrics)) {
+            $payload['face_match_score'] = $metrics['face_match_score'] !== null
+                ? round((float) $metrics['face_match_score'], 1)
+                : null;
         }
 
         return $payload;

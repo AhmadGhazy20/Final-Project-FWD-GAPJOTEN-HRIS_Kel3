@@ -1,4 +1,5 @@
-import { API_BASE_URL } from '../utils/constants.js';
+const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000/api';
 
 function buildQuery(params = {}) {
   const searchParams = new URLSearchParams();
@@ -43,11 +44,6 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(credentials),
     }),
-  register: (userData) =>
-    request('/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(userData),
-    }),
   getProfile: () => request('/auth/profile'),
   getAnnouncements: () => request('/announcements'),
   downloadMedicalCertificate: async (leaveId) => {
@@ -87,6 +83,10 @@ export const api = {
     request('/karyawan/leave-requests', {
       method: 'POST',
       body: formData,
+    }),
+  cancelKaryawanLeave: (id) =>
+    request(`/karyawan/leave-requests/${id}`, {
+      method: 'DELETE',
     }),
   getKaryawanProfile: () => request('/karyawan/profile'),
   updateKaryawanProfile: (payload) =>

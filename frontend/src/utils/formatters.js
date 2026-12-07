@@ -31,19 +31,25 @@ export const leaveTypeLabel = (type) => {
 
 export const formatDate = (value) => {
   if (!value) return '-';
-  const dateObj = new Date(String(value).includes('T') ? value : `${value}T00:00:00`);
+  const raw = String(value).trim();
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw.replace(' ', 'T');
+  const dateObj = new Date(normalized);
+  if (Number.isNaN(dateObj.getTime())) return raw;
   return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(dateObj);
 };
 
 export const formatDateTime = (value) => {
   if (!value) return '-';
+  const raw = String(value).trim();
+  const dateObj = new Date(raw.replace(' ', 'T'));
+  if (Number.isNaN(dateObj.getTime())) return raw;
   return new Intl.DateTimeFormat('id-ID', {
     day: 'numeric',
     month: 'short',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  }).format(new Date(String(value).replace(' ', 'T')));
+  }).format(dateObj);
 };
 
 export const parseWibDateTime = (dateStr, timeStr) => {
@@ -82,4 +88,17 @@ export const formatLiveDuration = (totalSeconds) => {
     return `${mins} mnt ${String(secs).padStart(2, '0')} dtk`;
   }
   return `${secs} detik`;
+};
+
+export const formatMinutesShort = (minutes, seconds = 0) => {
+  const mins = Number(minutes || 0);
+  const secs = Number(seconds || 0);
+  if (mins <= 0 && secs <= 0) return '-';
+  if (mins <= 0) return `${secs} dtk`;
+  if (mins >= 60) {
+    const hrs = Math.floor(mins / 60);
+    const rem = mins % 60;
+    return rem > 0 ? `${hrs}j ${rem}m` : `${hrs} jam`;
+  }
+  return `${mins} mnt`;
 };

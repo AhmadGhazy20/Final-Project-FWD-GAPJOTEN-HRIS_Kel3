@@ -37,14 +37,32 @@ class KaryawanController extends Controller
             ->where('date', $today)
             ->first();
 
-        $monthCounts = DB::table('attendances')
+        $rules = $this->attendanceRules->getRules();
+
+        $monthRows = DB::table('attendances')
             ->where('employee_id', $employee->id)
             ->whereBetween('date', [$monthStart, $today])
-            ->selectRaw('status, COUNT(*) AS total')
-            ->groupBy('status')
-            ->pluck('total', 'status')
-            ->map(fn ($v) => (int) $v)
-            ->all();
+            ->get();
+
+        $monthCounts = [];
+        $totalLateMinutes = 0;
+        $overtimeDays = 0;
+        $totalOvertimeSeconds = 0;
+
+        foreach ($monthRows as $row) {
+            $st = (string) $row->status;
+            $monthCounts[$st] = ($monthCounts[$st] ?? 0) + 1;
+            $rowMetrics = $this->attendanceRules->metricsForRow($row, $rules);
+            $totalLateMinutes += $rowMetrics['lateMinutes'];
+            if ($rowMetrics['isOvertime']) {
+                $overtimeDays++;
+                $totalOvertimeSeconds += $rowMetrics['overtimeSeconds'];
+            }
+        }
+
+        $totalOvertimeMinutes = intdiv($totalOvertimeSeconds, 60);
+        $lateCount = $monthCounts['late'] ?? 0;
+        $discipline = $this->attendanceRules->evaluateDiscipline($lateCount, $totalLateMinutes);
 
         $approvedAnnualLeaves = DB::table('leave_requests')
             ->where('employee_id', $employee->id)
@@ -82,22 +100,6 @@ class KaryawanController extends Controller
             ];
         })->values();
 
-        $leaveCounts = DB::table('leave_requests')
-            ->where('employee_id', $employee->id)
-            ->selectRaw('status, COUNT(*) AS total')
-            ->groupBy('status')
-            ->pluck('total', 'status')
-            ->map(fn ($v) => (int) $v)
-            ->all();
-
-        $recentAttendance = DB::table('attendances')
-            ->where('employee_id', $employee->id)
-            ->orderByDesc('date')
-            ->limit(5)
-            ->get()
-            ->map(fn ($row) => $this->formatAttendance($row))
-            ->values();
-
         $recentLeaves = DB::table('leave_requests')
             ->where('employee_id', $employee->id)
             ->orderByDesc('created_at')
@@ -124,20 +126,20 @@ class KaryawanController extends Controller
                 'profile' => $this->formatProfile($employee),
                 'todayAttendance' => $this->formatAttendance($todayAttendance),
                 'weeklyAttendance' => $weeklyAttendance,
+                'attendanceSettings' => $rules,
                 'monthlyStats' => [
                     'present' => $monthCounts['present'] ?? 0,
-                    'late' => $monthCounts['late'] ?? 0,
+                    'late' => $lateCount,
+                    'totalLateMinutes' => $totalLateMinutes,
+                    'overtimeDays' => $overtimeDays,
+                    'overtimeMinutes' => $totalOvertimeMinutes,
+                    'overtimeSeconds' => $totalOvertimeSeconds,
                     'sick' => $monthCounts['sick'] ?? 0,
                     'leave' => $monthCounts['leave'] ?? 0,
                     'absent' => $monthCounts['absent'] ?? 0,
                     'remainingLeaveDays' => $remainingLeaveDays,
+                    'discipline' => $discipline,
                 ],
-                'leaveStats' => [
-                    'pending' => $leaveCounts['pending'] ?? 0,
-                    'approved' => $leaveCounts['approved'] ?? 0,
-                    'rejected' => $leaveCounts['rejected'] ?? 0,
-                ],
-                'recentAttendance' => $recentAttendance,
                 'recentLeaves' => $recentLeaves,
                 'announcements' => $announcements,
             ],
@@ -223,6 +225,18 @@ class KaryawanController extends Controller
             ], 422);
         }
 
+        if ($verification['score'] !== null) {
+            $scorePayload = $this->attendanceRules->metricWritePayload([
+                'face_match_score' => $verification['score'],
+            ]);
+            if (! empty($scorePayload)) {
+                DB::table('attendances')
+                    ->where('employee_id', $employee->id)
+                    ->where('date', now()->toDateString())
+                    ->update(array_merge($scorePayload, ['updated_at' => now()]));
+            }
+        }
+
         return response()->json([
             'success' => true,
             'message' => $verification['message'],
@@ -237,6 +251,7 @@ class KaryawanController extends Controller
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'early_leave_reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         $employee = $this->karyawanProfile($request);
@@ -294,6 +309,7 @@ class KaryawanController extends Controller
         $metricPayload = $this->attendanceRules->metricWritePayload([
             'late_minutes' => $clockInEval['lateMinutes'],
             'overtime_minutes' => 0,
+            'face_match_score' => $faceVerification['score'] ?? null,
         ]);
 
         if ($existing === null) {
@@ -340,6 +356,7 @@ class KaryawanController extends Controller
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'early_leave_reason' => ['nullable', 'string', 'max:255'],
         ]);
 
         $employee = $this->karyawanProfile($request);
@@ -399,13 +416,21 @@ class KaryawanController extends Controller
         $now = now();
         $rules = $this->attendanceRules->getRules();
         $clockOutEval = $this->attendanceRules->evaluateClockOut($now, $rules);
+        $earlyReason = trim((string) ($data['early_leave_reason'] ?? ''));
         $noteParts = array_filter([
             $data['notes'] ?? $existing->notes,
+            $clockOutEval['isEarly'] && $earlyReason !== ''
+                ? 'Pulang lebih awal ('.$now->format('H:i').' WIB): '.$earlyReason
+                : null,
             $clockOutEval['isOvertime'] ? 'Lembur '.intdiv($clockOutEval['overtimeMinutes'], 60).'j '.($clockOutEval['overtimeMinutes'] % 60).'m' : null,
         ]);
-        $metricPayload = $this->attendanceRules->metricWritePayload([
+        $metricFields = [
             'overtime_minutes' => $clockOutEval['overtimeMinutes'],
-        ]);
+        ];
+        if (($faceVerification['score'] ?? null) !== null) {
+            $metricFields['face_match_score'] = $faceVerification['score'];
+        }
+        $metricPayload = $this->attendanceRules->metricWritePayload($metricFields);
 
         DB::table('attendances')->where('id', $existing->id)->update(array_merge([
             'clock_out' => $now->format('H:i:s'),
@@ -514,6 +539,44 @@ class KaryawanController extends Controller
         ], 201);
     }
 
+    public function cancelLeaveRequest(Request $request, int $id): JsonResponse
+    {
+        $employee = $this->karyawanProfile($request);
+        if ($employee === null) {
+            return $this->missingEmployeeResponse();
+        }
+
+        $leave = DB::table('leave_requests')
+            ->where('id', $id)
+            ->where('employee_id', $employee->id)
+            ->first();
+
+        if ($leave === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan tidak ditemukan.',
+            ], 404);
+        }
+
+        if ($leave->status !== 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya pengajuan dengan status Menunggu yang dapat dibatalkan.',
+            ], 422);
+        }
+
+        if (! empty($leave->medical_certificate_path) && $leave->medical_certificate_path !== 'medical-certificates/sample-surat-dokter.txt') {
+            Storage::disk('public')->delete($leave->medical_certificate_path);
+        }
+
+        DB::table('leave_requests')->where('id', $id)->delete();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengajuan berhasil dibatalkan.',
+        ]);
+    }
+
     public function profile(Request $request): JsonResponse
     {
         $employee = $this->karyawanProfile($request);
@@ -617,6 +680,7 @@ class KaryawanController extends Controller
                 'status' => 'not_checked_in',
                 'method' => null,
                 'livenessPassed' => null,
+                'faceMatchScore' => null,
                 'notes' => null,
                 'elapsedSeconds' => null,
                 'elapsedMinutes' => null,
@@ -641,6 +705,9 @@ class KaryawanController extends Controller
             'status' => $row->status,
             'method' => $row->method,
             'livenessPassed' => (bool) $row->liveness_passed,
+            'faceMatchScore' => isset($row->face_match_score) && $row->face_match_score !== null
+                ? round((float) $row->face_match_score, 1)
+                : null,
             'notes' => $row->notes,
             'elapsedSeconds' => $elapsedSeconds,
             'elapsedMinutes' => $elapsedSeconds !== null ? intdiv($elapsedSeconds, 60) : null,
@@ -682,8 +749,6 @@ class KaryawanController extends Controller
             'createdAt' => $row->created_at,
         ];
     }
-
-
 
     private function annualLeaveQuota(): int
     {

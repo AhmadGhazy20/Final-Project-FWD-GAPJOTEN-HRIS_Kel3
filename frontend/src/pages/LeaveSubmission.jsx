@@ -33,6 +33,7 @@ const LeaveSubmission = ({ mode = 'cuti' }) => {
       setFeedback({ message: res.message, error: '' });
       setReason('');
       setFile(null);
+      window.dispatchEvent(new Event('karyawan-counts-updated'));
       setTimeout(() => navigate('/status-pengajuan'), 1000);
     } catch (err) {
       setFeedback({ message: '', error: err.message || 'Gagal mengirim pengajuan' });
@@ -58,7 +59,7 @@ const LeaveSubmission = ({ mode = 'cuti' }) => {
       {feedback.message && <div className="alert success">{feedback.message}</div>}
       {feedback.error && <div className="alert error">{feedback.error}</div>}
 
-      <section className="panel" style={{ maxWidth: '640px' }}>
+      <section className="panel">
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
           {!isSick && (
             <div>

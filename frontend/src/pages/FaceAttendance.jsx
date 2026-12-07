@@ -23,9 +23,13 @@ const FaceAttendance = () => {
   const [capturedImage, setCapturedImage] = useState('');
   const [faceSignature, setFaceSignature] = useState('');
   const [matchResult, setMatchResult] = useState(null);
+  const [lastMatchScore, setLastMatchScore] = useState(null);
   const [livenessVerified, setLivenessVerified] = useState(false);
   const [useAlternative, setUseAlternative] = useState(false);
   const [notes, setNotes] = useState('');
+  const [earlyModalOpen, setEarlyModalOpen] = useState(false);
+  const [earlyReason, setEarlyReason] = useState('');
+  const [earlyError, setEarlyError] = useState('');
   const [feedback, setFeedback] = useState({ message: '', error: '' });
   const { user } = useAuth();
   const isSpv = user?.role === 'spv';
@@ -34,6 +38,10 @@ const FaceAttendance = () => {
     try {
       const res = isSpv ? await api.getSpvSelfAttendance() : await api.getKaryawanAttendance();
       setData(res.data);
+      const savedScore = res.data?.today?.faceMatchScore;
+      if (savedScore !== null && savedScore !== undefined) {
+        setLastMatchScore(savedScore);
+      }
     } catch (err) {
       setFeedback({ message: '', error: err.message });
     } finally {
@@ -167,6 +175,9 @@ const FaceAttendance = () => {
         ? await api.verifySpvFace({ face_signature: signature })
         : await api.verifyKaryawanFace({ face_signature: signature });
       setMatchResult(res.data || { matched: true, message: res.message });
+      if (res.data?.score !== null && res.data?.score !== undefined) {
+        setLastMatchScore(res.data.score);
+      }
       setLivenessVerified(true);
     } catch (err) {
       setMatchResult({ matched: false, message: err.message });
@@ -177,7 +188,16 @@ const FaceAttendance = () => {
     }
   };
 
-  const submitClock = async (action) => {
+  const workEnd = data?.settings?.workEnd || '17:00';
+
+  const getCurrentWibTime = () => new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date());
+
+  const submitClock = async (action, earlyLeaveReason = null) => {
     setSaving(true);
     setFeedback({ message: '', error: '' });
 
@@ -190,24 +210,44 @@ const FaceAttendance = () => {
       return;
     }
 
+    if (action === 'out' && !isSpv && !earlyLeaveReason) {
+      const wibNow = getCurrentWibTime();
+      if (wibNow < workEnd) {
+        setEarlyError('');
+        setEarlyModalOpen(true);
+        setSaving(false);
+        return;
+      }
+    }
+
     try {
       const payload = {
         method,
         liveness_passed: livenessPassed,
         ...(method === 'face' ? { face_signature: faceSignature } : {}),
         notes: notes || null,
+        ...(earlyLeaveReason ? { early_leave_reason: earlyLeaveReason } : {}),
       };
       const res = action === 'in'
         ? (isSpv ? await api.clockInSpv(payload) : await api.clockIn(payload))
         : (isSpv ? await api.clockOutSpv(payload) : await api.clockOut(payload));
 
+      if (res.data?.faceMatchScore !== null && res.data?.faceMatchScore !== undefined) {
+        setLastMatchScore(res.data.faceMatchScore);
+      }
       setFeedback({ message: res.message, error: '' });
       setNotes('');
+      setEarlyModalOpen(false);
+      setEarlyReason('');
+      setEarlyError('');
       setCapturedImage('');
       setFaceSignature('');
       setMatchResult(null);
       setLivenessVerified(false);
       await loadAttendance();
+      if (!isSpv) {
+        window.dispatchEvent(new Event('karyawan-counts-updated'));
+      }
     } catch (err) {
       setFeedback({ message: '', error: err.message });
     } finally {
@@ -223,6 +263,7 @@ const FaceAttendance = () => {
   const overtimeStart = data?.settings?.overtimeStart || '18:00';
   const hasClockIn = Boolean(today.clockIn);
   const hasClockOut = Boolean(today.clockOut);
+  const displayedScore = matchResult?.score ?? lastMatchScore ?? today.faceMatchScore ?? null;
   const readyForSubmit = useAlternative || livenessVerified;
   const formattedToday = new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
@@ -528,9 +569,11 @@ const FaceAttendance = () => {
               <div className="detail-item">
                 <span>Skor Kecocokan Terakhir</span>
                 <strong>
-                  {matchResult?.score !== null && matchResult?.score !== undefined
-                    ? `${matchResult.score}%`
-                    : '-'}
+                  {displayedScore !== null && displayedScore !== undefined
+                    ? `${displayedScore}%`
+                    : today.clockIn && today.method === 'face' && today.livenessPassed && faceReg.isRegistered
+                      ? 'Terverifikasi (≥ 60%)'
+                      : '-'}
                 </strong>
               </div>
             </div>
@@ -545,6 +588,85 @@ const FaceAttendance = () => {
           </aside>
         )}
       </div>
+
+      {earlyModalOpen && (
+        <div
+          className="modal-backdrop"
+          onClick={() => {
+            if (!saving) setEarlyModalOpen(false);
+          }}
+        >
+          <div className="modal-card" style={{ maxWidth: '480px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <div className="eyebrow">Konfirmasi Clock Out</div>
+                <h2 className="panel-title" style={{ fontSize: '1.1rem' }}>Clock Out Lebih Awal</h2>
+                <p className="panel-subtitle">
+                  Jam pulang kantor adalah pukul <strong>{workEnd} WIB</strong> (saat ini {getCurrentWibTime()} WIB).
+                </p>
+              </div>
+              <button
+                type="button"
+                className="modal-close"
+                aria-label="Tutup popup"
+                disabled={saving}
+                onClick={() => setEarlyModalOpen(false)}
+              >
+                &times;
+              </button>
+            </div>
+
+            {earlyError && <div className="alert error" style={{ marginBottom: '0.85rem' }}>{earlyError}</div>}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = earlyReason.trim();
+                if (!trimmed) {
+                  setEarlyError('Alasan pulang lebih awal wajib diisi.');
+                  return;
+                }
+                submitClock('out', trimmed);
+              }}
+            >
+              <label className="notes-label" htmlFor="early-leave-reason">
+                Alasan Pulang Lebih Awal (Wajib)
+              </label>
+              <textarea
+                id="early-leave-reason"
+                className="notes-input"
+                rows="3"
+                value={earlyReason}
+                onChange={(e) => {
+                  setEarlyReason(e.target.value);
+                  if (earlyError) setEarlyError('');
+                }}
+                placeholder="Contoh: Ada keperluan mendadak keluarga / izin berobat ke klinik..."
+                required
+                autoFocus
+              />
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', marginTop: '0.75rem' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={saving}
+                  onClick={() => setEarlyModalOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary"
+                  disabled={saving || !earlyReason.trim()}
+                >
+                  {saving ? 'Menyimpan...' : 'Konfirmasi & Clock Out'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -7,22 +7,41 @@ const SubmissionStatus = () => {
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
   const [filter, setFilter] = useState('semua');
-  const [error, setError] = useState('');
+  const [cancellingId, setCancellingId] = useState(null);
+  const [feedback, setFeedback] = useState({ message: '', error: '' });
+
+  const fetchLeaves = async () => {
+    try {
+      const res = await api.getKaryawanLeaves();
+      setRows(res.data || []);
+    } catch (err) {
+      setFeedback({ message: '', error: err.message || 'Gagal memuat status pengajuan' });
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchLeaves = async () => {
-      try {
-        const res = await api.getKaryawanLeaves();
-        setRows(res.data || []);
-      } catch (err) {
-        setError(err.message || 'Gagal memuat status pengajuan');
-      } finally {
-        setLoading(false);
-      }
-    };
-
     fetchLeaves();
   }, []);
+
+  const handleCancel = async (item) => {
+    if (!window.confirm(`Batalkan pengajuan ${leaveTypeLabel(item.leaveType)} ini?`)) {
+      return;
+    }
+    setCancellingId(item.id);
+    setFeedback({ message: '', error: '' });
+    try {
+      const res = await api.cancelKaryawanLeave(item.id);
+      setRows((prev) => prev.filter((row) => row.id !== item.id));
+      setFeedback({ message: res.message || 'Pengajuan berhasil dibatalkan.', error: '' });
+      window.dispatchEvent(new Event('karyawan-counts-updated'));
+    } catch (err) {
+      setFeedback({ message: '', error: err.message || 'Gagal membatalkan pengajuan' });
+    } finally {
+      setCancellingId(null);
+    }
+  };
 
   const filtered = filter === 'semua' ? rows : rows.filter((row) => row.status === filter);
 
@@ -60,7 +79,8 @@ const SubmissionStatus = () => {
         </div>
       </div>
 
-      {error && <div className="alert error" style={{ marginBottom: '1rem' }}>{error}</div>}
+      {feedback.message && <div className="alert success" style={{ marginBottom: '1rem' }}>{feedback.message}</div>}
+      {feedback.error && <div className="alert error" style={{ marginBottom: '1rem' }}>{feedback.error}</div>}
 
       <section className="panel">
         {loading ? (
@@ -68,42 +88,62 @@ const SubmissionStatus = () => {
         ) : filtered.length === 0 ? (
           <p className="panel-note">Belum ada pengajuan yang cocok.</p>
         ) : (
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Jenis</th>
-                <th>Periode</th>
-                <th>Alasan</th>
-                <th>Surat Dokter</th>
-                <th>Status</th>
-                <th>Diputuskan Oleh</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item) => (
-                <tr key={item.id}>
-                  <td><strong>{leaveTypeLabel(item.leaveType)}</strong></td>
-                  <td>{formatDate(item.startDate)} - {formatDate(item.endDate)}</td>
-                  <td>{item.reason}</td>
-                  <td>
-                    {item.hasMedicalCertificate ? (
-                      <button
-                        type="button"
-                        className="link-button"
-                        onClick={() => api.downloadMedicalCertificate(item.id)}
-                      >
-                        Lihat Dokumen
-                      </button>
-                    ) : (
-                      '-'
-                    )}
-                  </td>
-                  <td><span className={`status-badge status-${item.status}`}>{leaveStatusLabel(item.status)}</span></td>
-                  <td>{item.approverName || '-'}</td>
+          <div style={{ overflowX: 'auto' }}>
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Jenis</th>
+                  <th>Periode</th>
+                  <th>Alasan</th>
+                  <th>Surat Dokter</th>
+                  <th>Status</th>
+                  <th>Diputuskan Oleh</th>
+                  <th>Catatan HRD</th>
+                  <th>Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filtered.map((item) => (
+                  <tr key={item.id}>
+                    <td><strong>{leaveTypeLabel(item.leaveType)}</strong></td>
+                    <td>{formatDate(item.startDate)} - {formatDate(item.endDate)}</td>
+                    <td>{item.reason}</td>
+                    <td>
+                      {item.hasMedicalCertificate ? (
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => api.downloadMedicalCertificate(item.id)}
+                        >
+                          Lihat Dokumen
+                        </button>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                    <td><span className={`status-badge status-${item.status}`}>{leaveStatusLabel(item.status)}</span></td>
+                    <td>{item.approverName || '-'}</td>
+                    <td>{item.decisionNotes || '-'}</td>
+                    <td>
+                      {item.status === 'pending' ? (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          style={{ padding: '0.32rem 0.65rem', fontSize: '0.75rem' }}
+                          disabled={cancellingId === item.id}
+                          onClick={() => handleCancel(item)}
+                        >
+                          {cancellingId === item.id ? 'Membatalkan...' : 'Batalkan'}
+                        </button>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

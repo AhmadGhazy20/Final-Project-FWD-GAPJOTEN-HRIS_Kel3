@@ -1,8 +1,13 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth.js';
 import { api } from '../../services/api.js';
-import { attendanceStatusLabel, formatDate } from '../../utils/formatters.js';
+import {
+  attendanceStatusLabel,
+  formatDate,
+  leaveStatusLabel,
+  leaveTypeLabel,
+} from '../../utils/formatters.js';
 
 const routeTitles = {
   '/': 'Beranda saya',
@@ -38,6 +43,9 @@ const Navbar = () => {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [hrdStats, setHrdStats] = useState(null);
+  const [karyawanDash, setKaryawanDash] = useState(null);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
   const [statModal, setStatModal] = useState({
     open: false,
     loading: false,
@@ -49,6 +57,39 @@ const Navbar = () => {
   });
 
   const isHrd = user?.role === 'hrd';
+  const isKaryawan = user?.role === 'karyawan';
+
+  useEffect(() => {
+    setNotifOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const handleOutside = (event) => {
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [notifOpen]);
+
+  useEffect(() => {
+    if (!isKaryawan) {
+      setKaryawanDash(null);
+      return undefined;
+    }
+
+    const fetchKaryawanNotifs = () => {
+      api.getKaryawanDashboard()
+        .then((res) => setKaryawanDash(res.data || null))
+        .catch(() => {});
+    };
+
+    fetchKaryawanNotifs();
+    window.addEventListener('karyawan-counts-updated', fetchKaryawanNotifs);
+    return () => window.removeEventListener('karyawan-counts-updated', fetchKaryawanNotifs);
+  }, [isKaryawan]);
 
   useEffect(() => {
     if (!isHrd) {
@@ -182,6 +223,65 @@ const Navbar = () => {
     }
   };
 
+  const karyawanNotifications = useMemo(() => {
+    if (!isKaryawan || !karyawanDash) return [];
+    const items = [];
+    const todayAtt = karyawanDash.todayAttendance || {};
+    const workEnd = karyawanDash.attendanceSettings?.workEnd || '17:00';
+    const wibNow = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Jakarta',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(new Date());
+
+    if (todayAtt.clockIn && !todayAtt.clockOut && wibNow >= workEnd) {
+      items.push({
+        id: 'forgot-clockout',
+        tone: 'warn',
+        title: 'Jangan lupa Clock Out hari ini',
+        detail: `Jam pulang (${workEnd} WIB) sudah lewat dan Anda masih tercatat Clock In.`,
+        to: '/absensi-wajah',
+      });
+    }
+
+    const discipline = karyawanDash.monthlyStats?.discipline;
+    if (discipline && discipline.code !== 'safe') {
+      items.push({
+        id: `discipline-${discipline.code}`,
+        tone: discipline.code === 'warning' ? 'warn' : 'danger',
+        title: `Status Kedisiplinan: ${discipline.label}`,
+        detail: `${discipline.lateCount}x terlambat bulan ini — ${discipline.message}`,
+        to: '/',
+      });
+    }
+
+    (karyawanDash.recentLeaves || [])
+      .filter((lv) => lv.status === 'approved' || lv.status === 'rejected')
+      .forEach((lv) => {
+        items.push({
+          id: `leave-${lv.id}`,
+          tone: lv.status === 'approved' ? 'success' : 'danger',
+          title: `${leaveTypeLabel(lv.leaveType)} ${leaveStatusLabel(lv.status)}`,
+          detail: `${formatDate(lv.startDate)}${lv.decisionNotes ? ` • Catatan: ${lv.decisionNotes}` : ''}`,
+          to: '/status-pengajuan',
+        });
+      });
+
+    const latestAnn = (karyawanDash.announcements || [])[0];
+    if (latestAnn) {
+      items.push({
+        id: `ann-${latestAnn.id}`,
+        tone: 'info',
+        title: `Pengumuman: ${latestAnn.title}`,
+        detail: formatDate(latestAnn.publishedAt),
+        to: '/informasi',
+      });
+    }
+
+    return items;
+  }, [isKaryawan, karyawanDash]);
+
   const roleLabel = user?.role === 'karyawan'
     ? 'Karyawan'
     : user?.role === 'spv'
@@ -257,18 +357,67 @@ const Navbar = () => {
           </div>
 
           <div className="topbar-actions">
-            <Link
-              to={isHrd ? '/hrd/informasi' : '/informasi'}
-              className="notification-icon-btn"
-              aria-label="Informasi perusahaan"
-              title="Informasi perusahaan"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="2">
-                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-              </svg>
-              <span className="notification-dot" />
-            </Link>
+            {isKaryawan ? (
+              <div className="notification-wrap" ref={notifRef}>
+                <button
+                  type="button"
+                  className="notification-icon-btn"
+                  aria-label="Notifikasi"
+                  title="Notifikasi"
+                  onClick={() => setNotifOpen((prev) => !prev)}
+                >
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="2">
+                    <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                    <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                  </svg>
+                  {karyawanNotifications.length > 0 && (
+                    <span className="notification-count">{karyawanNotifications.length}</span>
+                  )}
+                </button>
+
+                {notifOpen && (
+                  <div className="notif-dropdown" role="dialog" aria-label="Daftar notifikasi">
+                    <div className="notif-dropdown-header">
+                      <strong>Notifikasi</strong>
+                      <span>{karyawanNotifications.length} info</span>
+                    </div>
+                    {karyawanNotifications.length === 0 ? (
+                      <p className="notif-empty">Tidak ada notifikasi baru.</p>
+                    ) : (
+                      <div className="notif-list">
+                        {karyawanNotifications.map((item) => (
+                          <Link
+                            key={item.id}
+                            to={item.to}
+                            className={`notif-item tone-${item.tone}`}
+                            onClick={() => setNotifOpen(false)}
+                          >
+                            <span className="notif-item-dot" />
+                            <div className="notif-item-body">
+                              <strong>{item.title}</strong>
+                              <span>{item.detail}</span>
+                            </div>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <Link
+                to={isHrd ? '/hrd/informasi' : '/informasi'}
+                className="notification-icon-btn"
+                aria-label="Informasi perusahaan"
+                title="Informasi perusahaan"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#475569" strokeWidth="2">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                <span className="notification-dot" />
+              </Link>
+            )}
 
             <span className="role-pill">{roleLabel}</span>
 
