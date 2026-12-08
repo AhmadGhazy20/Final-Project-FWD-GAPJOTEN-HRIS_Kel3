@@ -37,6 +37,34 @@ async function request(endpoint, options = {}) {
   return data;
 }
 
+async function fetchMedicalCertificate(leaveId) {
+  const token = localStorage.getItem('token');
+  const response = await fetch(`${API_BASE_URL}/leave-requests/${leaveId}/medical-certificate`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.message || 'Gagal memuat surat dokter');
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') || '';
+  const fileNameMatch = /filename="?([^";]+)"?/i.exec(disposition);
+  let fileName = fileNameMatch?.[1] || `surat-dokter-${leaveId}`;
+  try {
+    fileName = decodeURIComponent(fileName);
+  } catch {
+    // Biarkan nama file mentah jika tidak bisa di-decode.
+  }
+
+  return {
+    blob,
+    contentType: response.headers.get('content-type') || blob.type || '',
+    fileName,
+  };
+}
+
 export const api = {
   // Auth & Shared
   login: (credentials) =>
@@ -46,15 +74,9 @@ export const api = {
     }),
   getProfile: () => request('/auth/profile'),
   getAnnouncements: () => request('/announcements'),
+  getMedicalCertificate: (leaveId) => fetchMedicalCertificate(leaveId),
   downloadMedicalCertificate: async (leaveId) => {
-    const token = localStorage.getItem('token');
-    const response = await fetch(`${API_BASE_URL}/leave-requests/${leaveId}/medical-certificate`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!response.ok) {
-      throw new Error('Gagal mengunduh surat dokter');
-    }
-    const blob = await response.blob();
+    const { blob } = await fetchMedicalCertificate(leaveId);
     const url = window.URL.createObjectURL(blob);
     window.open(url, '_blank', 'noopener,noreferrer');
     setTimeout(() => window.URL.revokeObjectURL(url), 10000);

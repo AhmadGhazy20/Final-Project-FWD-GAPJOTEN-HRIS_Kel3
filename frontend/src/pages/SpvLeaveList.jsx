@@ -1,17 +1,33 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
-import { formatDate, formatDateTime, leaveStatusLabel, leaveTypeLabel } from '../utils/formatters.js';
+import { formatDate, leaveTypeLabel } from '../utils/formatters.js';
+import SpvLeaveDetailPanel from '../components/spv/SpvLeaveDetailPanel.jsx';
+import MedicalCertificateModal from '../components/spv/MedicalCertificateModal.jsx';
+import { SPV_LEAVE_DEMO_ROWS, normalizeSpvLeaveRequest } from '../data/spvLeaveMock.js';
 
 const durationDays = (start, end) => {
   const diff = new Date(end) - new Date(start);
   return Math.max(Math.round(diff / 86400000) + 1, 1);
 };
 
+const emptyCertificateState = {
+  open: false,
+  loading: false,
+  error: '',
+  isDemo: false,
+  request: null,
+  url: '',
+  contentType: '',
+  text: '',
+  fileName: '',
+};
+
 const SpvLeaveList = ({ category = 'all' }) => {
   const isCombined = category === 'all';
   const [searchParams] = useSearchParams();
   const requestedId = Number(searchParams.get('id')) || null;
+  const demoRequested = searchParams.get('demo') === '1';
   const [loading, setLoading] = useState(true);
   const [rows, setRows] = useState([]);
   const [statusFilter, setStatusFilter] = useState('pending');
@@ -19,17 +35,54 @@ const SpvLeaveList = ({ category = 'all' }) => {
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('Divisi tim');
   const [error, setError] = useState('');
+  const [demoMode, setDemoMode] = useState(false);
+  const [certificate, setCertificate] = useState(emptyCertificateState);
+  const certificateUrlRef = useRef(null);
+  const certificateRequestRef = useRef(0);
+
+  useEffect(() => () => {
+    if (certificateUrlRef.current) {
+      window.URL.revokeObjectURL(certificateUrlRef.current);
+    }
+  }, []);
 
   useEffect(() => {
     setLoading(true);
     setError('');
+
+    const loadDemoRows = () => {
+      const fallbackRows = SPV_LEAVE_DEMO_ROWS
+        .filter((item) => {
+          if (isCombined) return true;
+          return category === 'sakit' ? item.leaveType === 'sick' : item.leaveType !== 'sick';
+        })
+        .map(normalizeSpvLeaveRequest);
+      const target = requestedId
+        ? fallbackRows.find((item) => item.id === requestedId)
+        : fallbackRows[0];
+      setRows(fallbackRows);
+      setDepartment('Engineering');
+      setDemoMode(true);
+      setSelectedId(target?.id || null);
+      setStatusFilter(target?.status || 'pending');
+      setLoading(false);
+    };
+
+    // ?demo=1 memaksa data contoh, berguna untuk memverifikasi desain panel
+    // tanpa bergantung pada kondisi database backend.
+    if (demoRequested) {
+      loadDemoRows();
+      return;
+    }
+
     Promise.all([
       api.getSpvLeaveRequests({ category: isCombined ? '' : category }),
       api.getSpvDashboard(),
     ])
       .then(([leaveRes, dashboardRes]) => {
-        const items = leaveRes.data || [];
+        const items = (leaveRes.data || []).map(normalizeSpvLeaveRequest);
         setRows(items);
+        setDemoMode(false);
         setDepartment(dashboardRes.data?.spv?.department || 'Divisi tim');
         const matched = requestedId ? items.find((item) => item.id === requestedId) : null;
         if (matched) {
@@ -39,9 +92,12 @@ const SpvLeaveList = ({ category = 'all' }) => {
           setSelectedId((current) => (items.some((item) => item.id === current) ? current : items[0]?.id || null));
         }
       })
-      .catch((err) => setError(err.message || 'Gagal memuat data pengajuan'))
+      .catch(() => {
+        // Fallback mock agar panel tetap dapat dipreview tanpa backend.
+        loadDemoRows();
+      })
       .finally(() => setLoading(false));
-  }, [category, isCombined, requestedId]);
+  }, [category, demoRequested, isCombined, requestedId]);
 
   const today = new Date().toISOString().slice(0, 10);
 
@@ -73,6 +129,80 @@ const SpvLeaveList = ({ category = 'all' }) => {
     { key: 'active_today', label: 'Cuti hari ini', count: activeToday },
     { key: 'all', label: 'Semua', count: rows.length },
   ];
+
+  const closeCertificate = () => {
+    certificateRequestRef.current += 1;
+    if (certificateUrlRef.current) {
+      window.URL.revokeObjectURL(certificateUrlRef.current);
+      certificateUrlRef.current = null;
+    }
+    setCertificate(emptyCertificateState);
+  };
+
+  const handlePreviewCertificate = async (item) => {
+    if (!item?.hasMedicalCertificate) return;
+
+    const requestKey = certificateRequestRef.current + 1;
+    certificateRequestRef.current = requestKey;
+
+    if (certificateUrlRef.current) {
+      window.URL.revokeObjectURL(certificateUrlRef.current);
+      certificateUrlRef.current = null;
+    }
+
+    if (item.isDemo) {
+      setCertificate({
+        ...emptyCertificateState,
+        open: true,
+        isDemo: true,
+        request: item,
+      });
+      return;
+    }
+
+    setCertificate({
+      ...emptyCertificateState,
+      open: true,
+      loading: true,
+      request: item,
+    });
+
+    try {
+      const file = await api.getMedicalCertificate(item.id);
+      if (certificateRequestRef.current !== requestKey) return;
+
+      const url = window.URL.createObjectURL(file.blob);
+      certificateUrlRef.current = url;
+
+      const contentType = (file.contentType || '').toLowerCase();
+      const text = contentType.startsWith('text/') ? await file.blob.text() : '';
+      if (certificateRequestRef.current !== requestKey) {
+        window.URL.revokeObjectURL(url);
+        certificateUrlRef.current = null;
+        return;
+      }
+
+      setCertificate({
+        open: true,
+        loading: false,
+        error: '',
+        isDemo: false,
+        request: item,
+        url,
+        contentType,
+        text,
+        fileName: file.fileName,
+      });
+    } catch (err) {
+      if (certificateRequestRef.current !== requestKey) return;
+      setCertificate({
+        ...emptyCertificateState,
+        open: true,
+        request: item,
+        error: err.message || 'Gagal membuka surat dokter',
+      });
+    }
+  };
 
   const pageTitle = isCombined ? 'Cuti & izin tim' : 'Izin sakit tim';
   const pageSubtitle = isCombined
@@ -130,6 +260,14 @@ const SpvLeaveList = ({ category = 'all' }) => {
       </div>
 
       {error && <div className="alert error">{error}</div>}
+      {demoMode && (
+        <div className="spv-leave-demo-note">
+          <strong>Mode data contoh.</strong>{' '}
+          {demoRequested
+            ? 'Panel memakai mock data sesuai referensi desain.'
+            : 'API backend belum terhubung, panel memakai mock data agar detail pengajuan tetap dapat dipreview.'}
+        </div>
+      )}
 
       <div className="spv-leave-layout">
         <section className="spv-leave-list-card">
@@ -199,78 +337,20 @@ const SpvLeaveList = ({ category = 'all' }) => {
           )}
         </section>
 
-        <aside className="spv-leave-detail-card">
-          {!selected ? (
+        {!selected ? (
+          <aside className="spv-leave-detail-card">
             <p className="spv-leave-empty">Pilih pengajuan untuk melihat detail.</p>
-          ) : (
-            <>
-              <div className="spv-leave-detail-header">
-                <div>
-                  <span>Detail pengajuan</span>
-                  <small>{selected.createdAt ? formatDateTime(selected.createdAt) : 'Pengajuan tim'}</small>
-                </div>
-                <span className={`spv-leave-status ${selected.status}`}>{leaveStatusLabel(selected.status)}</span>
-              </div>
-
-              <div className="spv-leave-detail-person">
-                <span className="spv-leave-avatar large">{selected.fullName?.charAt(0) || 'K'}</span>
-                <div>
-                  <h2>{selected.fullName}</h2>
-                  <p>{selected.nip} &middot; {selected.position || 'Anggota tim'}</p>
-                </div>
-              </div>
-
-              <div className="spv-leave-detail-badges">
-                <span>{leaveTypeLabel(selected.leaveType)}</span>
-                {selected.hasMedicalCertificate && (
-                  <button type="button" onClick={() => api.downloadMedicalCertificate(selected.id)}>
-                    Lihat surat dokter
-                  </button>
-                )}
-              </div>
-
-              <div className="spv-leave-detail-meta">
-                <div><span>TANGGAL PENGAJUAN</span><strong>{formatDateTime(selected.createdAt)}</strong></div>
-                <div><span>DURASI</span><strong>{durationDays(selected.startDate, selected.endDate)} hari kerja</strong></div>
-              </div>
-
-              <div className="spv-leave-date-box">
-                <div><span>{formatDate(selected.startDate)}</span><strong>Mulai cuti</strong></div>
-                <b>&rarr;</b>
-                <div><span>{formatDate(selected.endDate)}</span><strong>Selesai cuti</strong></div>
-              </div>
-
-              <div className="spv-leave-reason">
-                <span>ALASAN CUTI</span>
-                <p>{selected.reason || 'Tidak ada alasan yang dicantumkan.'}</p>
-              </div>
-
-              <div className="spv-leave-flow">
-                <span>ALUR PERSETUJUAN</span>
-                <div>
-                  <b className="done">Karyawan</b>
-                  <i>&rarr;</i>
-                  <b className={selected.status === 'pending' ? 'current' : 'done'}>HRD</b>
-                  <i>&rarr;</i>
-                  <b className={selected.status === 'approved' || selected.status === 'rejected' ? selected.status : ''}>Selesai</b>
-                </div>
-              </div>
-
-              {selected.decisionNotes && (
-                <div className="spv-leave-decision-note">
-                  Catatan HRD: {selected.decisionNotes}
-                </div>
-              )}
-
-              <div className="spv-leave-readonly-actions">
-                <button type="button" disabled>Tolak</button>
-                <button type="button" disabled>✓ Setujui pengajuan</button>
-              </div>
-              <p className="spv-leave-readonly-note">SPV hanya dapat memantau. Keputusan pengajuan dilakukan oleh HRD.</p>
-            </>
-          )}
-        </aside>
+          </aside>
+        ) : (
+          <SpvLeaveDetailPanel
+            request={selected}
+            department={department}
+            onPreviewCertificate={handlePreviewCertificate}
+          />
+        )}
       </div>
+
+      <MedicalCertificateModal state={certificate} onClose={closeCertificate} />
     </div>
   );
 };
