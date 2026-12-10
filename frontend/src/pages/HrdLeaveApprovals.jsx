@@ -15,7 +15,7 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [rows, setRows] = useState([]);
-  const [summary, setSummary] = useState({ pending: 0, approved: 0, rejected: 0 });
+  const [summary, setSummary] = useState({ pending: 0, waitingHrd: 0, approved: 0, rejected: 0 });
   const [departments, setDepartments] = useState([]);
   const [statusFilter, setStatusFilter] = useState('semua');
   const [departmentFilter, setDepartmentFilter] = useState('');
@@ -35,14 +35,18 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
       });
       const items = res.data?.items || [];
       setRows(items);
-      setSummary(res.data?.summary || { pending: 0, approved: 0, rejected: 0 });
+      setSummary(res.data?.summary || { pending: 0, waitingHrd: 0, approved: 0, rejected: 0 });
       setDepartments(res.data?.departments || []);
 
       if (items.length > 0) {
         const requestedId = preferId ?? Number(searchParams.get('id') || 0);
         const byQuery = requestedId ? items.find((i) => i.id === requestedId) : null;
         const stillExists = items.find((i) => i.id === selectedId);
-        const target = byQuery || stillExists || items.find((i) => i.status === 'pending') || items[0];
+        const target = byQuery
+          || stillExists
+          || items.find((i) => i.status === 'spv_approved')
+          || items.find((i) => i.status === 'pending')
+          || items[0];
         setSelectedId(target.id);
         setDecisionNotes(target.decisionNotes || '');
         if (byQuery) {
@@ -92,6 +96,15 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
 
   const handleDecision = async (status) => {
     if (!selected) return;
+    if (selected.status !== 'spv_approved') {
+      setFeedback({
+        message: '',
+        error: selected.status === 'pending'
+          ? 'Pengajuan masih menunggu persetujuan SPV. HRD baru dapat memproses setelah SPV menyetujui.'
+          : 'Pengajuan ini sudah diproses dan tidak dapat diputuskan ulang.',
+      });
+      return;
+    }
     setSaving(true);
     setFeedback({ message: '', error: '' });
     try {
@@ -110,7 +123,10 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
     }
   };
 
-  const renderDetailContent = (item, inModal = false) => (
+  const renderDetailContent = (item, inModal = false) => {
+    const canDecide = item.status === 'spv_approved';
+
+    return (
     <>
       <div className="detail-grid">
         <div className="detail-item"><span>Karyawan</span><strong>{item.fullName}</strong></div>
@@ -164,48 +180,70 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
         </div>
       )}
 
-      {(item.approverName || item.createdAt) && (
-        <div className="approval-note">
-          Diajukan: <strong>{formatDateTime(item.createdAt)}</strong>
-          {item.approverName && (
-            <> &bull; Diputuskan oleh: <strong>{item.approverName}</strong></>
-          )}
+      <div className="approval-note">
+        Diajukan: <strong>{formatDateTime(item.createdAt)}</strong>
+        {item.spvApproverName && (
+          <> &bull; Disetujui SPV: <strong>{item.spvApproverName}</strong></>
+        )}
+        {item.approverName && (
+          <> &bull; Diputuskan HRD: <strong>{item.approverName}</strong></>
+        )}
+      </div>
+
+      {(item.spvDecisionNotes || item.decisionNotes) && (
+        <div className="detail-note">
+          <span>Catatan Persetujuan</span>
+          {item.spvDecisionNotes && <p><strong>SPV:</strong> {item.spvDecisionNotes}</p>}
+          {item.decisionNotes && <p><strong>HRD:</strong> {item.decisionNotes}</p>}
         </div>
       )}
 
-      <label className="notes-label" htmlFor={inModal ? 'hrd-modal-notes' : 'hrd-dec-notes'}>
-        Catatan Keputusan HRD (Opsional)
-      </label>
-      <textarea
-        id={inModal ? 'hrd-modal-notes' : 'hrd-dec-notes'}
-        rows="2"
-        className="notes-input"
-        value={decisionNotes}
-        onChange={(e) => setDecisionNotes(e.target.value)}
-        placeholder="Contoh: Disetujui sesuai kebijakan cuti / Mohon lengkapi surat dokter"
-      />
+      {!canDecide && (
+        <div className="approval-note">
+          {item.status === 'pending'
+            ? 'Pengajuan masih menunggu persetujuan SPV. HRD baru dapat memproses setelah SPV menyetujui pengajuan ini.'
+            : 'Pengajuan ini sudah final dan tidak dapat diputuskan ulang.'}
+        </div>
+      )}
 
-      <div className="approval-actions">
-        <button
-          type="button"
-          className="btn-primary"
-          disabled={saving}
-          onClick={() => handleDecision('approved')}
-        >
-          {saving ? 'Memproses...' : 'Setujui Pengajuan'}
-        </button>
-        <button
-          type="button"
-          className="logout-button"
-          style={{ padding: '0.55rem 1rem', fontSize: '0.82rem' }}
-          disabled={saving}
-          onClick={() => handleDecision('rejected')}
-        >
-          {saving ? 'Memproses...' : 'Tolak Pengajuan'}
-        </button>
-      </div>
+      {canDecide && (
+        <>
+          <label className="notes-label" htmlFor={inModal ? 'hrd-modal-notes' : 'hrd-dec-notes'}>
+            Catatan Keputusan HRD (Opsional)
+          </label>
+          <textarea
+            id={inModal ? 'hrd-modal-notes' : 'hrd-dec-notes'}
+            rows="2"
+            className="notes-input"
+            value={decisionNotes}
+            onChange={(e) => setDecisionNotes(e.target.value)}
+            placeholder="Contoh: Disetujui sesuai kebijakan cuti / Mohon lengkapi surat dokter"
+          />
+
+          <div className="approval-actions">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={saving}
+              onClick={() => handleDecision('approved')}
+            >
+              {saving ? 'Memproses...' : 'Setujui Pengajuan'}
+            </button>
+            <button
+              type="button"
+              className="logout-button"
+              style={{ padding: '0.55rem 1rem', fontSize: '0.82rem' }}
+              disabled={saving}
+              onClick={() => handleDecision('rejected')}
+            >
+              {saving ? 'Memproses...' : 'Tolak Pengajuan'}
+            </button>
+          </div>
+        </>
+      )}
     </>
-  );
+    );
+  };
 
   return (
     <div className="page">
@@ -215,8 +253,8 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
           <h1 className="page-title">{isSick ? 'Izin Sakit' : activeCategory === 'cuti' ? 'Pengajuan Cuti' : 'Persetujuan HRD'}</h1>
           <p className="page-subtitle">
             {isSick
-              ? 'Periksa pengajuan izin sakit beserta surat keterangan dokter, lalu setujui atau tolak.'
-              : 'Periksa pengajuan cuti dan izin sakit seluruh karyawan, lalu klik kartu atau Periksa untuk melihat detail lengkap.'}
+              ? 'Periksa pengajuan izin sakit yang sudah disetujui SPV beserta surat keterangan dokter, lalu berikan keputusan akhir.'
+              : 'Periksa pengajuan cuti dan izin sakit yang sudah disetujui SPV, lalu berikan keputusan akhir HRD.'}
           </p>
         </div>
       </div>
@@ -249,7 +287,8 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
         <div className="filter-tabs">
           {[
             { key: 'semua', label: `Semua (${rows.length})` },
-            { key: 'pending', label: `Menunggu (${summary.pending})` },
+            { key: 'spv_approved', label: `Menunggu HRD (${summary.waitingHrd || 0})` },
+            { key: 'pending', label: `Menunggu SPV (${summary.pending})` },
             { key: 'approved', label: `Disetujui (${summary.approved})` },
             { key: 'rejected', label: `Ditolak (${summary.rejected})` },
           ].map((tab) => (
@@ -386,10 +425,14 @@ const HrdLeaveApprovals = ({ category = 'all' }) => {
                   </p>
                 </div>
               </div>
-              <div className="calendar-summary">
+              <div className="calendar-summary" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+                <div className="calendar-stat waiting">
+                  <span className="calendar-stat-value">{summary.waitingHrd || 0}</span>
+                  <span>Menunggu HRD</span>
+                </div>
                 <div className="calendar-stat pending">
                   <span className="calendar-stat-value">{summary.pending}</span>
-                  <span>Menunggu</span>
+                  <span>Menunggu SPV</span>
                 </div>
                 <div className="calendar-stat approved">
                   <span className="calendar-stat-value">{summary.approved}</span>

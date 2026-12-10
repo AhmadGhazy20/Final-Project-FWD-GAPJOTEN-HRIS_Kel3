@@ -35,6 +35,9 @@ const SpvLeaveList = ({ category = 'all' }) => {
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('Divisi tim');
   const [error, setError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [decisionSaving, setDecisionSaving] = useState(false);
+  const [decisionError, setDecisionError] = useState('');
   const [demoMode, setDemoMode] = useState(false);
   const [certificate, setCertificate] = useState(emptyCertificateState);
   const certificateUrlRef = useRef(null);
@@ -123,7 +126,8 @@ const SpvLeaveList = ({ category = 'all' }) => {
     row.status === 'approved' && row.startDate <= today && row.endDate >= today
   )).length;
   const tabs = [
-    { key: 'pending', label: 'Menunggu', count: statusCount('pending') },
+    { key: 'pending', label: 'Menunggu SPV', count: statusCount('pending') },
+    { key: 'spv_approved', label: 'Menunggu HRD', count: statusCount('spv_approved') },
     { key: 'approved', label: 'Disetujui', count: statusCount('approved') },
     { key: 'rejected', label: 'Ditolak', count: statusCount('rejected') },
     { key: 'active_today', label: 'Cuti hari ini', count: activeToday },
@@ -204,10 +208,62 @@ const SpvLeaveList = ({ category = 'all' }) => {
     }
   };
 
+  const handleDecision = async (status, notes) => {
+    if (!selected) return;
+
+    setDecisionSaving(true);
+    setDecisionError('');
+    setFeedback('');
+
+    if (selected.isDemo) {
+      const nextStatus = status === 'approved' ? 'spv_approved' : 'rejected';
+      setRows((prev) => prev.map((row) => (
+        row.id === selected.id
+          ? {
+              ...row,
+              status: nextStatus,
+              spvDecisionNotes: notes?.trim() || null,
+              spvDecidedAt: new Date().toISOString(),
+            }
+          : row
+      )));
+      setStatusFilter(nextStatus);
+      setFeedback(status === 'approved'
+        ? 'Pengajuan berhasil disetujui SPV dan diteruskan ke HRD.'
+        : 'Pengajuan berhasil ditolak oleh SPV.');
+      setDecisionSaving(false);
+      return;
+    }
+
+    try {
+      const res = await api.decideSpvLeaveRequest(selected.id, {
+        status,
+        decision_notes: notes?.trim() || null,
+      });
+      const updated = normalizeSpvLeaveRequest(res.data || {});
+      setRows((prev) => prev.map((row) => (
+        row.id === selected.id ? { ...row, ...updated } : row
+      )));
+      setStatusFilter(updated.status);
+      setFeedback(res.message || 'Keputusan SPV berhasil disimpan.');
+      window.dispatchEvent(new Event('spv-counts-updated'));
+    } catch (err) {
+      setDecisionError(err.message || 'Gagal memproses keputusan pengajuan.');
+    } finally {
+      setDecisionSaving(false);
+    }
+  };
+
+  const selectRequest = (item) => {
+    setSelectedId(item.id);
+    setDecisionError('');
+    setFeedback('');
+  };
+
   const pageTitle = isCombined ? 'Cuti & izin tim' : 'Izin sakit tim';
   const pageSubtitle = isCombined
-    ? 'Tinjau pengajuan dan jaga perencanaan tim tetap berjalan.'
-    : 'Pantau pengajuan izin sakit dan dokumen surat dokter anggota tim.';
+    ? 'Tinjau dan setujui pengajuan tim terlebih dahulu sebelum diteruskan ke HRD.'
+    : 'Tinjau izin sakit dan dokumen surat dokter anggota tim sebelum diteruskan ke HRD.';
 
   return (
     <div className="page spv-leave-page">
@@ -226,25 +282,34 @@ const SpvLeaveList = ({ category = 'all' }) => {
           className={`spv-leave-kpi-card pending clickable${statusFilter === 'pending' ? ' is-active' : ''}`}
           onClick={() => setStatusFilter('pending')}
         >
-          <span>Menunggu persetujuan</span>
+          <span>Menunggu persetujuan SPV</span>
           <strong>{statusCount('pending')}</strong>
-          <small>Perlu ditinjau oleh HRD</small>
+          <small>Perlu keputusan Anda</small>
+        </button>
+        <button
+          type="button"
+          className={`spv-leave-kpi-card waiting clickable${statusFilter === 'spv_approved' ? ' is-active' : ''}`}
+          onClick={() => setStatusFilter('spv_approved')}
+        >
+          <span>Menunggu HRD</span>
+          <strong>{statusCount('spv_approved')}</strong>
+          <small>Sudah disetujui SPV</small>
         </button>
         <button
           type="button"
           className={`spv-leave-kpi-card approved clickable${statusFilter === 'approved' ? ' is-active' : ''}`}
           onClick={() => setStatusFilter('approved')}
         >
-          <span>Disetujui bulan ini</span>
+          <span>Disetujui</span>
           <strong>{statusCount('approved')}</strong>
-          <small>Pengajuan yang sudah diproses</small>
+          <small>Sudah disetujui HRD</small>
         </button>
         <button
           type="button"
           className={`spv-leave-kpi-card rejected clickable${statusFilter === 'rejected' ? ' is-active' : ''}`}
           onClick={() => setStatusFilter('rejected')}
         >
-          <span>Ditolak bulan ini</span>
+          <span>Ditolak</span>
           <strong>{statusCount('rejected')}</strong>
           <small>Pengajuan tidak memenuhi syarat</small>
         </button>
@@ -260,6 +325,7 @@ const SpvLeaveList = ({ category = 'all' }) => {
       </div>
 
       {error && <div className="alert error">{error}</div>}
+      {feedback && <div className="alert success">{feedback}</div>}
       {demoMode && (
         <div className="spv-leave-demo-note">
           <strong>Mode data contoh.</strong>{' '}
@@ -316,7 +382,7 @@ const SpvLeaveList = ({ category = 'all' }) => {
                   type="button"
                   className={`spv-leave-item${selected?.id === item.id ? ' selected' : ''}`}
                   key={item.id}
-                  onClick={() => setSelectedId(item.id)}
+                  onClick={() => selectRequest(item)}
                 >
                   <span className="spv-leave-avatar">{item.fullName?.charAt(0) || 'K'}</span>
                   <span className="spv-leave-item-main">
@@ -346,6 +412,9 @@ const SpvLeaveList = ({ category = 'all' }) => {
             request={selected}
             department={department}
             onPreviewCertificate={handlePreviewCertificate}
+            onDecision={handleDecision}
+            saving={decisionSaving}
+            decisionError={decisionError}
           />
         )}
       </div>

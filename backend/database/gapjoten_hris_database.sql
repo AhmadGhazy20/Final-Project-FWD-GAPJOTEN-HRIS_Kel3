@@ -109,7 +109,10 @@ CREATE TABLE leave_requests (
   end_date DATE NOT NULL,
   reason VARCHAR(500) NOT NULL,
   medical_certificate_path VARCHAR(255) NULL,
-  status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  status ENUM('pending', 'spv_approved', 'approved', 'rejected') NOT NULL DEFAULT 'pending',
+  spv_decided_by INT UNSIGNED NULL,
+  spv_decision_notes VARCHAR(500) NULL,
+  spv_decided_at DATETIME NULL,
   approved_by INT UNSIGNED NULL,
   decision_notes VARCHAR(500) NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -118,8 +121,10 @@ CREATE TABLE leave_requests (
   KEY idx_leave_requests_employee (employee_id),
   KEY idx_leave_requests_status (status),
   KEY idx_leave_requests_dates (start_date, end_date),
+  KEY idx_leave_requests_spv_decided_by (spv_decided_by),
   CONSTRAINT fk_leave_requests_employee FOREIGN KEY (employee_id) REFERENCES employees (id) ON DELETE CASCADE,
-  CONSTRAINT fk_leave_requests_approved_by FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL
+  CONSTRAINT fk_leave_requests_approved_by FOREIGN KEY (approved_by) REFERENCES users (id) ON DELETE SET NULL,
+  CONSTRAINT fk_leave_requests_spv_decided_by FOREIGN KEY (spv_decided_by) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE company_announcements (
@@ -217,13 +222,13 @@ INSERT INTO attendances (employee_id, date, clock_in, clock_out, status, method,
   (5, DATE_SUB(CURDATE(), INTERVAL 1 DAY), '08:05:00', '17:03:00', 'present', 'face', 1, NULL),
   (6, DATE_SUB(CURDATE(), INTERVAL 1 DAY), NULL, NULL, 'absent', 'manual', 0, 'Belum melakukan absensi');
 
-INSERT INTO leave_requests (id, employee_id, leave_type, start_date, end_date, reason, medical_certificate_path, status, approved_by) VALUES
-  (1, 3, 'annual', DATE_ADD(CURDATE(), INTERVAL 2 DAY), DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'Keperluan acara keluarga di luar kota', NULL, 'pending', NULL),
-  (2, 4, 'annual', DATE_ADD(CURDATE(), INTERVAL 5 DAY), DATE_ADD(CURDATE(), INTERVAL 6 DAY), 'Cuti tahunan pribadi', NULL, 'approved', 2),
-  (3, 6, 'sick', CURDATE(), DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'Demam tinggi, disarankan istirahat oleh dokter', 'medical-certificates/sample-surat-dokter.txt', 'pending', NULL),
-  (4, 5, 'sick', DATE_SUB(CURDATE(), INTERVAL 5 DAY), DATE_SUB(CURDATE(), INTERVAL 4 DAY), 'Flu berat dan pemulihan', 'medical-certificates/sample-surat-dokter.txt', 'approved', 2),
-  (5, 7, 'unpaid', DATE_ADD(CURDATE(), INTERVAL 10 DAY), DATE_ADD(CURDATE(), INTERVAL 10 DAY), 'Pengurusan dokumen administrasi', NULL, 'rejected', 2),
-  (6, 8, 'annual', DATE_ADD(CURDATE(), INTERVAL 4 DAY), DATE_ADD(CURDATE(), INTERVAL 5 DAY), 'Cuti divisi Finance', NULL, 'pending', NULL);
+INSERT INTO leave_requests (id, employee_id, leave_type, start_date, end_date, reason, medical_certificate_path, status, spv_decided_by, spv_decision_notes, spv_decided_at, approved_by) VALUES
+  (1, 3, 'annual', DATE_ADD(CURDATE(), INTERVAL 2 DAY), DATE_ADD(CURDATE(), INTERVAL 3 DAY), 'Keperluan acara keluarga di luar kota', NULL, 'pending', NULL, NULL, NULL, NULL),
+  (2, 4, 'annual', DATE_ADD(CURDATE(), INTERVAL 5 DAY), DATE_ADD(CURDATE(), INTERVAL 6 DAY), 'Cuti tahunan pribadi', NULL, 'approved', 1, 'Disetujui SPV, diteruskan ke HRD.', DATE_SUB(NOW(), INTERVAL 2 DAY), 2),
+  (3, 6, 'sick', CURDATE(), DATE_ADD(CURDATE(), INTERVAL 1 DAY), 'Demam tinggi, disarankan istirahat oleh dokter', 'medical-certificates/sample-surat-dokter.txt', 'pending', NULL, NULL, NULL, NULL),
+  (4, 5, 'sick', DATE_SUB(CURDATE(), INTERVAL 5 DAY), DATE_SUB(CURDATE(), INTERVAL 4 DAY), 'Flu berat dan pemulihan', 'medical-certificates/sample-surat-dokter.txt', 'approved', 1, 'Disetujui SPV, diteruskan ke HRD.', DATE_SUB(NOW(), INTERVAL 6 DAY), 2),
+  (5, 7, 'unpaid', DATE_ADD(CURDATE(), INTERVAL 10 DAY), DATE_ADD(CURDATE(), INTERVAL 10 DAY), 'Pengurusan dokumen administrasi', NULL, 'rejected', 1, 'Ditolak SPV karena kebutuhan operasional tim.', DATE_SUB(NOW(), INTERVAL 1 DAY), NULL),
+  (6, 8, 'annual', DATE_ADD(CURDATE(), INTERVAL 4 DAY), DATE_ADD(CURDATE(), INTERVAL 5 DAY), 'Cuti divisi Finance', NULL, 'pending', NULL, NULL, NULL, NULL);
 
 INSERT INTO company_announcements (id, title, body, created_by, published_at) VALUES
   (1, 'Kebijakan Absensi Pengenalan Wajah', 'Seluruh karyawan wajib melakukan Clock In dan Clock Out melalui menu Absensi Wajah. Batas waktu masuk adalah pukul 08:00 WIB (toleransi 0 menit; melewati pukul 08:00 WIB terhitung terlambat), dan Clock Out di atas pukul 18:00 WIB dihitung sebagai lembur. Jika kamera mengalami kendala, gunakan prosedur alternatif yang tersedia.', 2, DATE_SUB(NOW(), INTERVAL 2 DAY)),

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   countWorkingDays,
   formatDate,
@@ -8,13 +8,38 @@ import {
   leaveTypeLabel,
 } from '../../utils/formatters.js';
 
-const SpvLeaveDetailPanel = ({ request, department, onPreviewCertificate }) => {
+const SpvLeaveDetailPanel = ({
+  request,
+  department,
+  onPreviewCertificate,
+  onDecision,
+  saving = false,
+  decisionError = '',
+}) => {
+  const [notes, setNotes] = useState('');
+
+  useEffect(() => {
+    setNotes(request.spvDecisionNotes || '');
+  }, [request.id, request.spvDecisionNotes]);
+
   const workingDays = countWorkingDays(request.startDate, request.endDate);
   const updatedTime = request.dataUpdatedAt ? formatWibTime(request.dataUpdatedAt) : formatWibTime();
   const isPending = request.status === 'pending';
+  const isWaitingHrd = request.status === 'spv_approved';
+  const isRejected = request.status === 'rejected';
+  const isRejectedBySpv = isRejected && Boolean(request.spvDecidedAt) && !request.approverName;
+
+  const spvState = isPending ? 'current' : isRejected ? 'rejected' : 'done';
+  const hrdState = request.status === 'approved'
+    ? 'done'
+    : isWaitingHrd
+      ? 'current'
+      : isRejected && !isRejectedBySpv
+        ? 'rejected'
+        : '';
   const finishState = request.status === 'approved'
     ? 'done'
-    : request.status === 'rejected'
+    : isRejected
       ? 'rejected'
       : '';
 
@@ -69,7 +94,7 @@ const SpvLeaveDetailPanel = ({ request, department, onPreviewCertificate }) => {
       </div>
 
       <div className="spv-leave-reason">
-        <span>ALASAN CUTI</span>
+        <span>ALASAN PENGAJUAN</span>
         <p>{request.reason || 'Tidak ada alasan yang dicantumkan.'}</p>
       </div>
 
@@ -78,11 +103,19 @@ const SpvLeaveDetailPanel = ({ request, department, onPreviewCertificate }) => {
         <div>
           <b className="done">Karyawan</b>
           <i>&rarr;</i>
-          <b className={isPending ? 'current' : 'done'}>HRD</b>
+          <b className={spvState}>SPV</b>
+          <i>&rarr;</i>
+          <b className={hrdState}>HRD</b>
           <i>&rarr;</i>
           <b className={finishState}>Selesai</b>
         </div>
       </div>
+
+      {request.spvDecisionNotes && (
+        <div className="spv-leave-decision-note">
+          Catatan SPV: {request.spvDecisionNotes}
+        </div>
+      )}
 
       {request.decisionNotes && (
         <div className="spv-leave-decision-note">
@@ -90,17 +123,54 @@ const SpvLeaveDetailPanel = ({ request, department, onPreviewCertificate }) => {
         </div>
       )}
 
-      <div className="spv-leave-readonly-actions">
-        <button type="button" disabled title="SPV hanya dapat memantau pengajuan">
-          Tolak
-        </button>
-        <button type="button" disabled title="Keputusan pengajuan dilakukan oleh HRD">
-          Setujui pengajuan
-        </button>
-      </div>
-      <p className="spv-leave-readonly-note">
-        SPV hanya dapat memantau. Keputusan pengajuan dilakukan oleh HRD.
-      </p>
+      {isPending ? (
+        <>
+          <label className="spv-leave-notes-label" htmlFor={`spv-notes-${request.id}`}>
+            Catatan SPV (Opsional)
+          </label>
+          <textarea
+            id={`spv-notes-${request.id}`}
+            className="spv-leave-notes-input"
+            rows="2"
+            value={notes}
+            onChange={(event) => setNotes(event.target.value)}
+            placeholder="Contoh: Disetujui, pastikan pekerjaan tim tetap berjalan."
+            disabled={saving}
+          />
+          {decisionError && <p className="spv-leave-decision-error">{decisionError}</p>}
+          <div className="spv-leave-actions">
+            <button
+              type="button"
+              className="reject"
+              disabled={saving}
+              onClick={() => onDecision('rejected', notes)}
+            >
+              {saving ? 'Memproses...' : 'Tolak'}
+            </button>
+            <button
+              type="button"
+              className="approve"
+              disabled={saving}
+              onClick={() => onDecision('approved', notes)}
+            >
+              {saving ? 'Memproses...' : 'Setujui pengajuan'}
+            </button>
+          </div>
+          <p className="spv-leave-readonly-note">
+            Setelah disetujui SPV, pengajuan otomatis diteruskan ke HRD untuk keputusan akhir.
+          </p>
+        </>
+      ) : (
+        <p className="spv-leave-readonly-note">
+          {isWaitingHrd
+            ? 'Pengajuan sudah disetujui SPV dan sedang menunggu keputusan HRD.'
+            : request.status === 'approved'
+              ? 'Pengajuan telah disetujui HRD.'
+              : isRejected
+                ? `Pengajuan ditolak oleh ${isRejectedBySpv ? 'SPV' : 'HRD'}.`
+                : 'Pengajuan sudah diproses.'}
+        </p>
+      )}
 
       <div className="spv-leave-detail-footer">
         Portal SPV &middot; {department || 'Engineering'} &middot; Data per {updatedTime} WIB

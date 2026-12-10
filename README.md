@@ -16,10 +16,10 @@ Aplikasi Fullstack **GAPJOTEN HRIS — Face Recognition Attendance & Employee Da
   - **Pengajuan Cuti** & **Izin Sakit** (termasuk unggah file surat dokter PDF/JPG/PNG)
   - **Status Pengajuan** (Menunggu / Disetujui / Ditolak)
   - **Informasi Perusahaan** & **Profil Saya** (perbarui informasi pribadi yang diizinkan)
-- **Role `spv` (diimplementasikan penuh, read-only sesuai divisi):**
+- **Role `spv` (diimplementasikan penuh sesuai divisi):**
   - Dashboard statistik kehadiran tim divisinya
   - **Data Tim**, **Monitoring Absensi** hari ini, & **Riwayat Kehadiran** tim
-  - **Pengajuan Cuti** & **Izin Sakit** tim (hanya baca + lihat surat dokter, tanpa approval)
+  - **Pengajuan Cuti** & **Izin Sakit** tim (meninjau surat dokter, lalu **menyetujui/menolak tahap pertama**)
   - **Laporan Tim** berdasarkan periode + unduh CSV
   - **Informasi Perusahaan** & **Profil Saya**
 - **Role `hrd` (diimplementasikan penuh):**
@@ -27,7 +27,7 @@ Aplikasi Fullstack **GAPJOTEN HRIS — Face Recognition Attendance & Employee Da
   - **Data Karyawan** (tambah, edit, filter, & hapus data karyawan beserta akun login)
   - **Face Registration** (perekaman data wajah dengan persetujuan karyawan, enkripsi referensi biometrik, retensi, & penghapusan data)
   - **Data Absensi** (monitoring hari ini seluruh perusahaan, riwayat lintas departemen, & pencatatan/koreksi absensi manual)
-  - **Pengajuan Cuti** & **Izin Sakit** (periksa pengajuan, lihat surat dokter, setujui/tolak dengan catatan keputusan)
+  - **Pengajuan Cuti** & **Izin Sakit** (keputusan akhir setelah pengajuan disetujui SPV, lengkap dengan catatan keputusan)
   - **Informasi Perusahaan** (buat, edit, hapus, & terbitkan pengumuman perusahaan)
   - **Laporan Absensi** (rekap harian/bulanan seluruh perusahaan + unduh CSV)
   - **Pengaturan** (konfigurasi jam kerja, toleransi terlambat, kuota cuti, retensi biometrik, departemen/jabatan, & manajemen akun)
@@ -41,10 +41,12 @@ Aplikasi Fullstack **GAPJOTEN HRIS — Face Recognition Attendance & Employee Da
 3. **`employees`**: Data induk pegawai (`id`, `nip`, `full_name`, `gender`, `phone`, `address`, `department_id`, `position_id`, `join_date`, `status`).
 4. **`users`**: Akun login & hak akses (`id`, `employee_id`, `email`, `password_hash`, `role`: `'hrd' | 'spv' | 'karyawan'`, `status`).
 5. **`attendances`**: Presensi harian pegawai (`id`, `employee_id`, `date`, `clock_in`, `clock_out`, `status`, `method`: `'face' | 'manual'`, `liveness_passed`, `notes`).
-6. **`leave_requests`**: Pengajuan cuti/izin (`id`, `employee_id`, `leave_type`, `start_date`, `end_date`, `reason`, `medical_certificate_path`, `status`, `approved_by`).
+6. **`leave_requests`**: Pengajuan cuti/izin (`id`, `employee_id`, `leave_type`, `start_date`, `end_date`, `reason`, `medical_certificate_path`, `status`, `spv_decided_by`, `spv_decision_notes`, `spv_decided_at`, `approved_by`, `decision_notes`). Alur status: `pending` (menunggu SPV) → `spv_approved` (menunggu HRD) → `approved`/`rejected`.
 7. **`company_announcements`**: Pengumuman perusahaan (`id`, `title`, `body`, `created_by`, `published_at`).
 
 File SQL tersedia di [backend/database/gapjoten_hris_database.sql](file:///c:/laragon/www/Final-Project-FWD-GAPJOTEN-HRIS_Kel3/backend/database/gapjoten_hris_database.sql).
+
+> **Database yang sudah terpasang:** jalankan sekali patch [backend/database/2026_12_10_add_spv_approval_flow.sql](file:///c:/laragon/www/Final-Project-FWD-GAPJOTEN-HRIS_Kel3/backend/database/2026_12_10_add_spv_approval_flow.sql) agar kolom keputusan SPV dan status `spv_approved` tersedia. Jika database diimpor ulang dari file SQL utama, patch tidak perlu dijalankan.
 
 ---
 

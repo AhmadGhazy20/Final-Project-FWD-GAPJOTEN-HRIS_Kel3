@@ -63,7 +63,8 @@ const SubmissionStatus = () => {
         <div className="filter-tabs">
           {[
             { key: 'semua', label: 'Semua' },
-            { key: 'pending', label: 'Menunggu' },
+            { key: 'pending', label: 'Menunggu SPV' },
+            { key: 'spv_approved', label: 'Menunggu HRD' },
             { key: 'approved', label: 'Disetujui' },
             { key: 'rejected', label: 'Ditolak' },
           ].map((tab) => (
@@ -97,8 +98,9 @@ const SubmissionStatus = () => {
                   <th>Alasan</th>
                   <th>Surat Dokter</th>
                   <th>Status</th>
-                  <th>Diputuskan Oleh</th>
-                  <th>Catatan HRD</th>
+                  <th>Disetujui SPV</th>
+                  <th>Diputuskan HRD</th>
+                  <th>Catatan</th>
                   <th>Aksi</th>
                 </tr>
               </thead>
@@ -122,8 +124,13 @@ const SubmissionStatus = () => {
                       )}
                     </td>
                     <td><span className={`status-badge status-${item.status}`}>{leaveStatusLabel(item.status)}</span></td>
+                    <td>{item.spvApproverName || '-'}</td>
                     <td>{item.approverName || '-'}</td>
-                    <td>{item.decisionNotes || '-'}</td>
+                    <td>
+                      {item.spvDecisionNotes && <div><strong>SPV:</strong> {item.spvDecisionNotes}</div>}
+                      {item.decisionNotes && <div><strong>HRD:</strong> {item.decisionNotes}</div>}
+                      {!item.spvDecisionNotes && !item.decisionNotes && '-'}
+                    </td>
                     <td>
                       {item.status === 'pending' ? (
                         <button

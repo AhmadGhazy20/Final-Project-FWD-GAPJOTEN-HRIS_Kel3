@@ -105,13 +105,17 @@ class HrdController extends Controller
         })->values();
 
         $pendingLeaveCount = (int) DB::table('leave_requests')
-            ->where('status', 'pending')
+            ->where('status', 'spv_approved')
             ->whereIn('leave_type', ['annual', 'maternity', 'unpaid'])
             ->count();
 
         $pendingSickCount = (int) DB::table('leave_requests')
-            ->where('status', 'pending')
+            ->where('status', 'spv_approved')
             ->where('leave_type', 'sick')
+            ->count();
+
+        $waitingSpvCount = (int) DB::table('leave_requests')
+            ->where('status', 'pending')
             ->count();
 
         $faceRegisteredCount = (int) DB::table('face_registrations')
@@ -190,7 +194,7 @@ class HrdController extends Controller
             ->values();
 
         $pendingLeaves = $this->leaveQuery()
-            ->where('leave_requests.status', 'pending')
+            ->where('leave_requests.status', 'spv_approved')
             ->orderByDesc('leave_requests.created_at')
             ->limit(6)
             ->get()
@@ -236,6 +240,7 @@ class HrdController extends Controller
                     'pendingLeaves' => $pendingLeaveCount,
                     'pendingSickLeaves' => $pendingSickCount,
                     'pendingTotal' => $pendingLeaveCount + $pendingSickCount,
+                    'waitingSpvLeaves' => $waitingSpvCount,
                     'faceRegisteredCount' => $faceRegisteredCount,
                 ],
                 'weeklyTrend' => $weeklyTrend,
@@ -855,7 +860,7 @@ class HrdController extends Controller
             $query->whereIn('leave_requests.leave_type', ['annual', 'maternity', 'unpaid']);
         }
 
-        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+        if (in_array($status, ['pending', 'spv_approved', 'approved', 'rejected'], true)) {
             $query->where('leave_requests.status', $status);
         }
 
@@ -871,7 +876,7 @@ class HrdController extends Controller
             });
         }
 
-        $rows = $query->orderByRaw("CASE WHEN leave_requests.status = 'pending' THEN 0 ELSE 1 END")
+        $rows = $query->orderByRaw("CASE WHEN leave_requests.status = 'spv_approved' THEN 0 WHEN leave_requests.status = 'pending' THEN 1 ELSE 2 END")
             ->orderByDesc('leave_requests.created_at')
             ->get()
             ->map(fn ($row) => $this->formatLeaveRow($row))
@@ -897,6 +902,7 @@ class HrdController extends Controller
                 'items' => $rows,
                 'summary' => [
                     'pending' => $summary['pending'] ?? 0,
+                    'waitingHrd' => $summary['spv_approved'] ?? 0,
                     'approved' => $summary['approved'] ?? 0,
                     'rejected' => $summary['rejected'] ?? 0,
                 ],
@@ -918,6 +924,20 @@ class HrdController extends Controller
                 'success' => false,
                 'message' => 'Pengajuan cuti/izin tidak ditemukan.',
             ], 404);
+        }
+
+        if ($leave->status === 'pending') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan masih menunggu persetujuan SPV. HRD baru dapat memproses setelah SPV menyetujui pengajuan ini.',
+            ], 422);
+        }
+
+        if ($leave->status !== 'spv_approved') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan sudah diproses dan tidak dapat diputuskan ulang.',
+            ], 422);
         }
 
         $approverId = $this->authUserId($request);
@@ -1477,6 +1497,8 @@ class HrdController extends Controller
             ->leftJoin('positions', 'positions.id', '=', 'employees.position_id')
             ->leftJoin('users as approvers', 'approvers.id', '=', 'leave_requests.approved_by')
             ->leftJoin('employees as approver_emp', 'approver_emp.id', '=', 'approvers.employee_id')
+            ->leftJoin('users as spv_users', 'spv_users.id', '=', 'leave_requests.spv_decided_by')
+            ->leftJoin('employees as spv_emp', 'spv_emp.id', '=', 'spv_users.employee_id')
             ->select(
                 'leave_requests.*',
                 'employees.nip',
@@ -1486,7 +1508,8 @@ class HrdController extends Controller
                 'users.email',
                 'departments.name as department',
                 'positions.name as position',
-                'approver_emp.full_name as approver_name'
+                'approver_emp.full_name as approver_name',
+                'spv_emp.full_name as spv_approver_name'
             );
     }
 
@@ -1512,6 +1535,9 @@ class HrdController extends Controller
             'reason' => $row->reason,
             'hasMedicalCertificate' => ! empty($row->medical_certificate_path),
             'status' => $row->status,
+            'spvApproverName' => $row->spv_approver_name ?? null,
+            'spvDecisionNotes' => $row->spv_decision_notes ?? null,
+            'spvDecidedAt' => $row->spv_decided_at ?? null,
             'approverName' => $row->approver_name,
             'decisionNotes' => $row->decision_notes ?? null,
             'createdAt' => $row->created_at,

@@ -101,9 +101,18 @@ class KaryawanController extends Controller
         })->values();
 
         $recentLeaves = DB::table('leave_requests')
-            ->where('employee_id', $employee->id)
-            ->orderByDesc('created_at')
+            ->leftJoin('users as approvers', 'approvers.id', '=', 'leave_requests.approved_by')
+            ->leftJoin('employees as approver_emp', 'approver_emp.id', '=', 'approvers.employee_id')
+            ->leftJoin('users as spv_users', 'spv_users.id', '=', 'leave_requests.spv_decided_by')
+            ->leftJoin('employees as spv_emp', 'spv_emp.id', '=', 'spv_users.employee_id')
+            ->where('leave_requests.employee_id', $employee->id)
+            ->orderByDesc('leave_requests.created_at')
             ->limit(4)
+            ->select(
+                'leave_requests.*',
+                'approver_emp.full_name as approver_name',
+                'spv_emp.full_name as spv_approver_name'
+            )
             ->get()
             ->map(fn ($row) => $this->formatLeave($row))
             ->values();
@@ -462,10 +471,13 @@ class KaryawanController extends Controller
         $query = DB::table('leave_requests')
             ->leftJoin('users as approvers', 'approvers.id', '=', 'leave_requests.approved_by')
             ->leftJoin('employees as approver_emp', 'approver_emp.id', '=', 'approvers.employee_id')
+            ->leftJoin('users as spv_users', 'spv_users.id', '=', 'leave_requests.spv_decided_by')
+            ->leftJoin('employees as spv_emp', 'spv_emp.id', '=', 'spv_users.employee_id')
             ->where('leave_requests.employee_id', $employee->id)
             ->select(
                 'leave_requests.*',
-                'approver_emp.full_name as approver_name'
+                'approver_emp.full_name as approver_name',
+                'spv_emp.full_name as spv_approver_name'
             );
 
         if ($category === 'sakit') {
@@ -474,7 +486,7 @@ class KaryawanController extends Controller
             $query->whereIn('leave_requests.leave_type', ['annual', 'maternity', 'unpaid']);
         }
 
-        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+        if (in_array($status, ['pending', 'spv_approved', 'approved', 'rejected'], true)) {
             $query->where('leave_requests.status', $status);
         }
 
@@ -533,8 +545,8 @@ class KaryawanController extends Controller
         return response()->json([
             'success' => true,
             'message' => $data['leave_type'] === 'sick'
-                ? 'Pengajuan izin sakit beserta surat dokter berhasil dikirim dengan status Menunggu.'
-                : 'Pengajuan cuti berhasil dikirim dengan status Menunggu.',
+                ? 'Pengajuan izin sakit beserta surat dokter berhasil dikirim dan menunggu persetujuan SPV.'
+                : 'Pengajuan cuti berhasil dikirim dan menunggu persetujuan SPV.',
             'data' => $this->formatLeave($saved),
         ], 201);
     }
@@ -744,6 +756,9 @@ class KaryawanController extends Controller
             'reason' => $row->reason,
             'hasMedicalCertificate' => ! empty($row->medical_certificate_path),
             'status' => $row->status,
+            'spvApproverName' => $row->spv_approver_name ?? null,
+            'spvDecisionNotes' => $row->spv_decision_notes ?? null,
+            'spvDecidedAt' => $row->spv_decided_at ?? null,
             'approverName' => $row->approver_name ?? null,
             'decisionNotes' => $row->decision_notes ?? null,
             'createdAt' => $row->created_at,

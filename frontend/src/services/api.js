@@ -139,6 +139,11 @@ export const api = {
   getSpvAttendanceToday: () => request('/spv/attendance/today'),
   getSpvAttendanceHistory: (params) => request(`/spv/attendance/history${buildQuery(params)}`),
   getSpvLeaveRequests: (params) => request(`/spv/leave-requests${buildQuery(params)}`),
+  decideSpvLeaveRequest: (id, payload) =>
+    request(`/spv/leave-requests/${id}/decision`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
   getSpvReports: (params) => request(`/spv/reports${buildQuery(params)}`),
   getSpvProfile: () => request('/spv/profile'),
   updateSpvProfile: (payload) =>

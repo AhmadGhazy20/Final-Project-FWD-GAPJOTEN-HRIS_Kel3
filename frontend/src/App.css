@@ -789,6 +789,11 @@
   color: #92400e;
 }
 
+.status-spv_approved {
+  background-color: #dbeafe;
+  color: #1d4ed8;
+}
+
 .status-cuti,
 .status-leave,
 .status-izin,
@@ -1045,6 +1050,10 @@
 
 .calendar-stat.pending .calendar-stat-value {
   color: #d97706;
+}
+
+.calendar-stat.waiting .calendar-stat-value {
+  color: #2563eb;
 }
 
 .dot {
@@ -3570,7 +3579,7 @@
 
 .spv-leave-kpi-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 0.8rem;
 }
 
@@ -3628,6 +3637,10 @@
 
 .spv-leave-kpi-card.pending strong {
   color: #173653;
+}
+
+.spv-leave-kpi-card.waiting strong {
+  color: #3767c7;
 }
 
 .spv-leave-kpi-card.approved strong {
@@ -3908,6 +3921,11 @@
   color: #d87528;
 }
 
+.spv-leave-status.spv_approved {
+  background-color: #e7efff;
+  color: #3767c7;
+}
+
 .spv-leave-status.approved {
   background-color: #e2f7ef;
   color: #16805a;
@@ -4083,6 +4101,68 @@
   line-height: 1.4;
   margin-top: 0.65rem;
   padding: 0.55rem;
+}
+
+.spv-leave-notes-label {
+  color: #61788a;
+  display: block;
+  font-size: 0.52rem;
+  font-weight: 700;
+  margin-top: 0.75rem;
+}
+
+.spv-leave-notes-input {
+  border: 1px solid #dbe5ec;
+  border-radius: 4px;
+  color: #345269;
+  font: inherit;
+  font-size: 0.56rem;
+  margin-top: 0.32rem;
+  padding: 0.5rem;
+  resize: vertical;
+  width: 100%;
+}
+
+.spv-leave-notes-input:focus {
+  border-color: #74c7d4;
+  outline: none;
+}
+
+.spv-leave-decision-error {
+  color: #d65b52;
+  font-size: 0.52rem;
+  margin-top: 0.35rem;
+}
+
+.spv-leave-actions {
+  display: grid;
+  grid-template-columns: 0.65fr 1.35fr;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.spv-leave-actions button {
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.56rem;
+  font-weight: 700;
+  padding: 0.52rem 0.45rem;
+}
+
+.spv-leave-actions button.reject {
+  background-color: #ffe7e3;
+  color: #cf5a50;
+}
+
+.spv-leave-actions button.approve {
+  background-color: #bcecf1;
+  color: #2f7f8c;
+}
+
+.spv-leave-actions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 
 .spv-leave-readonly-actions {

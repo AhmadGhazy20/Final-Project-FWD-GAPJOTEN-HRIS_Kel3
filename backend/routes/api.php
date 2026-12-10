@@ -49,6 +49,7 @@ Route::middleware('jwt')->group(function (): void {
         Route::get('/attendance/today', [SpvController::class, 'attendanceToday']);
         Route::get('/attendance/history', [SpvController::class, 'attendanceHistory']);
         Route::get('/leave-requests', [SpvController::class, 'leaveRequests']);
+        Route::put('/leave-requests/{id}/decision', [SpvController::class, 'decideLeaveRequest'])->whereNumber('id');
         Route::get('/reports', [SpvController::class, 'reports']);
         Route::get('/profile', [SpvController::class, 'profile']);
         Route::put('/profile', [SpvController::class, 'updateProfile']);

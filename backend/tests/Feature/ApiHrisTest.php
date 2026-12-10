@@ -37,7 +37,7 @@ class ApiHrisTest extends TestCase
                 ->delete();
 
             $login = $this->postJson('/api/auth/login', [
-                'email' => 'budi@gapjoten.id',
+                'email' => 'fadhel@gapjoten.id',
                 'password' => 'karyawan123',
             ])->assertOk();
 
@@ -131,7 +131,7 @@ class ApiHrisTest extends TestCase
 
         try {
             $login = $this->postJson('/api/auth/login', [
-                'email' => 'budi@gapjoten.id',
+                'email' => 'fadhel@gapjoten.id',
                 'password' => 'karyawan123',
             ])->assertOk();
 
@@ -178,7 +178,7 @@ class ApiHrisTest extends TestCase
             ->getJson('/api/spv/dashboard')
             ->assertOk()
             ->assertJsonPath('data.spv.department', 'Engineering')
-            ->assertJsonPath('data.stats.totalMembers', 5);
+            ->assertJsonPath('data.stats.totalMembers', 7);
 
         $team = $this->withToken($token)
             ->getJson('/api/spv/team')
@@ -228,7 +228,7 @@ class ApiHrisTest extends TestCase
 
         try {
             $karyawanLogin = $this->postJson('/api/auth/login', [
-                'email' => 'budi@gapjoten.id',
+                'email' => 'fadhel@gapjoten.id',
                 'password' => 'karyawan123',
             ])->assertOk();
             $this->withToken($karyawanLogin->json('data.token'))
@@ -360,13 +360,29 @@ class ApiHrisTest extends TestCase
                 ->assertOk()
                 ->assertJsonPath('success', true);
 
-            // 5. Approval Pengajuan Cuti & Izin Sakit
-            $leaveRes = $this->withToken($token)
-                ->getJson('/api/hrd/leave-requests?status=pending')
+            // 5. Approval dua tingkat: SPV harus menyetujui sebelum HRD dapat memproses.
+            $pendingRes = $this->withToken($spvLogin->json('data.token'))
+                ->getJson('/api/spv/leave-requests?status=pending')
                 ->assertOk();
 
-            $firstPendingId = $leaveRes->json('data.items.0.id');
+            $firstPendingId = $pendingRes->json('data.0.id');
             if ($firstPendingId !== null) {
+                // HRD tidak boleh mendahului SPV.
+                $this->withToken($token)
+                    ->putJson("/api/hrd/leave-requests/{$firstPendingId}/decision", [
+                        'status' => 'approved',
+                        'decision_notes' => 'Mencoba mendahului SPV',
+                    ])
+                    ->assertStatus(422);
+
+                $this->withToken($spvLogin->json('data.token'))
+                    ->putJson("/api/spv/leave-requests/{$firstPendingId}/decision", [
+                        'status' => 'approved',
+                        'decision_notes' => 'Disetujui SPV, diteruskan ke HRD',
+                    ])
+                    ->assertOk()
+                    ->assertJsonPath('data.status', 'spv_approved');
+
                 $this->withToken($token)
                     ->putJson("/api/hrd/leave-requests/{$firstPendingId}/decision", [
                         'status' => 'approved',
@@ -418,6 +434,7 @@ class ApiHrisTest extends TestCase
                     'work_start' => '08:00',
                     'work_end' => '17:00',
                     'late_tolerance_minutes' => 15,
+                    'overtime_start' => '18:00',
                     'annual_leave_quota' => 12,
                     'biometric_retention_days' => 365,
                     'allow_alternative_attendance' => true,
@@ -468,7 +485,7 @@ class ApiHrisTest extends TestCase
                 ->assertCreated();
 
             $budiToken = $this->postJson('/api/auth/login', [
-                'email' => 'budi@gapjoten.id',
+                'email' => 'fadhel@gapjoten.id',
                 'password' => 'karyawan123',
             ])->assertOk()->json('data.token');
 

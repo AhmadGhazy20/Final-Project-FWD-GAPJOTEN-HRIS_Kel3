@@ -12,7 +12,8 @@ export const attendanceStatusLabel = (status) => {
 
 export const leaveStatusLabel = (status) => {
   const labels = {
-    pending: 'Menunggu',
+    pending: 'Menunggu SPV',
+    spv_approved: 'Menunggu HRD',
     approved: 'Disetujui',
     rejected: 'Ditolak',
   };

@@ -67,10 +67,15 @@ const Sidebar = () => {
     }
 
     if (role === 'spv') {
-      api.getSpvDashboard()
-        .then((res) => setSpvPendingCount(res.data?.stats?.pendingLeaves || 0))
-        .catch(() => {});
-      return undefined;
+      const fetchSpvCounts = () => {
+        api.getSpvDashboard()
+          .then((res) => setSpvPendingCount(res.data?.stats?.pendingLeaves || 0))
+          .catch(() => {});
+      };
+
+      fetchSpvCounts();
+      window.addEventListener('spv-counts-updated', fetchSpvCounts);
+      return () => window.removeEventListener('spv-counts-updated', fetchSpvCounts);
     }
 
     return undefined;

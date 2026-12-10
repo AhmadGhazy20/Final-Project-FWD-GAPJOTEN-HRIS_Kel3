@@ -106,6 +106,7 @@ class SpvController extends Controller
                 ],
                 'leaveSummary' => [
                     'pending' => $leaveCounts['pending'] ?? 0,
+                    'waitingHrd' => $leaveCounts['spv_approved'] ?? 0,
                     'approved' => $leaveCounts['approved'] ?? 0,
                     'rejected' => $leaveCounts['rejected'] ?? 0,
                 ],
@@ -262,11 +263,12 @@ class SpvController extends Controller
             $query->whereIn('leave_requests.leave_type', ['annual', 'maternity', 'unpaid']);
         }
 
-        if (in_array($status, ['pending', 'approved', 'rejected'], true)) {
+        if (in_array($status, ['pending', 'spv_approved', 'approved', 'rejected'], true)) {
             $query->where('leave_requests.status', $status);
         }
 
-        $rows = $query->orderByDesc('leave_requests.created_at')
+        $rows = $query->orderByRaw("CASE WHEN leave_requests.status = 'pending' THEN 0 ELSE 1 END")
+            ->orderByDesc('leave_requests.created_at')
             ->get()
             ->map(fn ($row) => $this->formatLeaveRow($row))
             ->values();
@@ -274,6 +276,70 @@ class SpvController extends Controller
         return response()->json([
             'success' => true,
             'data' => $rows,
+        ]);
+    }
+
+    public function decideLeaveRequest(Request $request, int $id): JsonResponse
+    {
+        $spv = $this->spvScope($request);
+        if ($spv === null) {
+            return $this->missingSpvResponse();
+        }
+
+        $data = $request->validate([
+            'status' => ['required', 'string', 'in:approved,rejected'],
+            'decision_notes' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $leave = DB::table('leave_requests')
+            ->join('employees', 'employees.id', '=', 'leave_requests.employee_id')
+            ->join('users', 'users.employee_id', '=', 'employees.id')
+            ->where('leave_requests.id', $id)
+            ->where('employees.department_id', $spv->department_id)
+            ->where('users.role', 'karyawan')
+            ->select('leave_requests.*')
+            ->first();
+
+        if ($leave === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan cuti/izin tidak ditemukan di divisi Anda.',
+            ], 404);
+        }
+
+        if ($leave->status !== 'pending') {
+            $message = $leave->status === 'spv_approved'
+                ? 'Pengajuan sudah disetujui SPV dan sedang menunggu keputusan HRD.'
+                : 'Pengajuan sudah diproses dan tidak dapat diubah lagi.';
+
+            return response()->json([
+                'success' => false,
+                'message' => $message,
+            ], 422);
+        }
+
+        $now = now();
+
+        DB::transaction(function () use ($id, $data, $request, $now): void {
+            DB::table('leave_requests')->where('id', $id)->update([
+                'status' => $data['status'] === 'approved' ? 'spv_approved' : 'rejected',
+                'spv_decided_by' => $this->authUserId($request),
+                'spv_decision_notes' => $data['decision_notes'] ?? null,
+                'spv_decided_at' => $now,
+                'updated_at' => $now,
+            ]);
+        });
+
+        $updated = $this->teamLeaveQuery($spv->department_id)
+            ->where('leave_requests.id', $id)
+            ->first();
+
+        return response()->json([
+            'success' => true,
+            'message' => $data['status'] === 'approved'
+                ? 'Pengajuan berhasil disetujui SPV dan diteruskan ke HRD.'
+                : 'Pengajuan berhasil ditolak oleh SPV.',
+            'data' => $this->formatLeaveRow($updated),
         ]);
     }
 
@@ -491,6 +557,8 @@ class SpvController extends Controller
             ->leftJoin('positions', 'positions.id', '=', 'employees.position_id')
             ->leftJoin('users as approvers', 'approvers.id', '=', 'leave_requests.approved_by')
             ->leftJoin('employees as approver_emp', 'approver_emp.id', '=', 'approvers.employee_id')
+            ->leftJoin('users as spv_users', 'spv_users.id', '=', 'leave_requests.spv_decided_by')
+            ->leftJoin('employees as spv_emp', 'spv_emp.id', '=', 'spv_users.employee_id')
             ->where('employees.department_id', $departmentId)
             ->where('users.role', 'karyawan')
             ->select(
@@ -498,7 +566,8 @@ class SpvController extends Controller
                 'employees.nip',
                 'employees.full_name',
                 'positions.name as position',
-                'approver_emp.full_name as approver_name'
+                'approver_emp.full_name as approver_name',
+                'spv_emp.full_name as spv_approver_name'
             );
     }
 
@@ -658,10 +727,20 @@ class SpvController extends Controller
             'reason' => $row->reason,
             'hasMedicalCertificate' => ! empty($row->medical_certificate_path),
             'status' => $row->status,
+            'spvApproverName' => $row->spv_approver_name ?? null,
+            'spvDecisionNotes' => $row->spv_decision_notes ?? null,
+            'spvDecidedAt' => $row->spv_decided_at ?? null,
             'approverName' => $row->approver_name,
             'decisionNotes' => $row->decision_notes ?? null,
             'createdAt' => $row->created_at,
         ];
+    }
+
+    private function authUserId(Request $request): int
+    {
+        $authUser = $request->attributes->get('auth_user');
+
+        return is_array($authUser) ? (int) ($authUser['id'] ?? 0) : 0;
     }
 
     private function missingSpvResponse(): JsonResponse

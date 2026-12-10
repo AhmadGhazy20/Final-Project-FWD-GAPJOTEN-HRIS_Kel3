@@ -630,6 +630,10 @@ const Dashboard = () => {
   const latestLeaveCode = latestLeave
     ? `CUT-${new Date(latestLeave.startDate).getFullYear()}-${String(latestLeave.id).padStart(4, '0')}`
     : '';
+  const latestRejectedBySpv = latestLeave?.status === 'rejected'
+    && Boolean(latestLeave.spvDecidedAt)
+    && !latestLeave.approverName;
+  const latestLeaveStatus = latestLeave?.status;
   const lateCount = Number(monthly.late || 0);
   const totalLateMinutes = Number(monthly.totalLateMinutes || 0);
   const discipline = monthly.discipline || buildDisciplineFallback(lateCount, totalLateMinutes);
@@ -820,7 +824,7 @@ const Dashboard = () => {
                 </div>
                 <div className="latest-leave-right">
                   <span className={`status-badge status-${latestLeave.status}`}>
-                    {latestLeave.status === 'pending' ? 'Menunggu HRD' : leaveStatusLabel(latestLeave.status)}
+                    {leaveStatusLabel(latestLeave.status)}
                   </span>
                   <span className="latest-leave-code">{latestLeaveCode}</span>
                 </div>
@@ -832,18 +836,63 @@ const Dashboard = () => {
                   <span>Diajukan</span>
                 </div>
                 <div className="step-line" />
-                <div className={`step-item ${latestLeave.status === 'pending' ? 'current' : 'done'}`}>
-                  <span className="step-circle">{latestLeave.status === 'pending' ? '2' : '\u2713'}</span>
-                  <span>Pemeriksaan HRD</span>
+                <div className={`step-item ${
+                  latestLeaveStatus === 'pending'
+                    ? 'current'
+                    : latestLeaveStatus === 'rejected' && latestRejectedBySpv
+                      ? 'rejected'
+                      : 'done'
+                }`}>
+                  <span className="step-circle">
+                    {latestLeaveStatus === 'pending'
+                      ? '2'
+                      : latestLeaveStatus === 'rejected' && latestRejectedBySpv
+                        ? '!'
+                        : '\u2713'}
+                  </span>
+                  <span>{latestLeaveStatus === 'rejected' && latestRejectedBySpv ? 'Ditolak SPV' : 'Persetujuan SPV'}</span>
                 </div>
                 <div className="step-line" />
-                <div className={`step-item ${latestLeave.status === 'approved' ? 'done' : latestLeave.status === 'rejected' ? 'rejected' : 'upcoming'}`}>
-                  <span className="step-circle">{latestLeave.status === 'approved' ? '\u2713' : latestLeave.status === 'rejected' ? '!' : '3'}</span>
-                  <span>{latestLeave.status === 'rejected' ? 'Ditolak HRD' : 'Keputusan HRD'}</span>
+                <div className={`step-item ${
+                  latestLeaveStatus === 'spv_approved'
+                    ? 'current'
+                    : latestLeaveStatus === 'approved'
+                      ? 'done'
+                      : latestLeaveStatus === 'rejected' && !latestRejectedBySpv
+                        ? 'rejected'
+                        : 'upcoming'
+                }`}>
+                  <span className="step-circle">
+                    {latestLeaveStatus === 'spv_approved'
+                      ? '3'
+                      : latestLeaveStatus === 'approved'
+                        ? '\u2713'
+                        : latestLeaveStatus === 'rejected' && !latestRejectedBySpv
+                          ? '!'
+                          : '3'}
+                  </span>
+                  <span>{latestLeaveStatus === 'rejected' && !latestRejectedBySpv ? 'Ditolak HRD' : 'Persetujuan HRD'}</span>
+                </div>
+                <div className="step-line" />
+                <div className={`step-item ${
+                  latestLeaveStatus === 'approved'
+                    ? 'done'
+                    : latestLeaveStatus === 'rejected'
+                      ? 'rejected'
+                      : 'upcoming'
+                }`}>
+                  <span className="step-circle">
+                    {latestLeaveStatus === 'approved'
+                      ? '\u2713'
+                      : latestLeaveStatus === 'rejected'
+                        ? '!'
+                        : '4'}
+                  </span>
+                  <span>Selesai</span>
                 </div>
               </div>
 
-              <p className="stepper-footnote">Saldo cuti berkurang setelah pengajuan disetujui oleh HRD.</p>
+              <p className="stepper-footnote">Pengajuan diproses berurutan: persetujuan SPV terlebih dahulu, lalu keputusan akhir HRD.</p>
             </>
           ) : (
             <div style={{ padding: '1rem 0' }}>
