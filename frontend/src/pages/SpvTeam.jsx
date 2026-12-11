@@ -19,7 +19,7 @@ const SpvTeam = () => {
           api.getSpvAttendanceToday(),
         ]);
         setDashboardData(dashRes.data || null);
-        setAllAttendanceRows(todayRes.data || []);
+        setAllAttendanceRows(todayRes.data?.rows || todayRes.data || []);
       } catch (err) {
         setError(err.message || 'Gagal memuat data anggota tim');
       } finally {

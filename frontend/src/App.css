@@ -848,6 +848,129 @@
   gap: 0.75rem;
 }
 
+.attendance-location-panel {
+  border: 1px solid #d9e8ee;
+  border-radius: 10px;
+  background: #f7fbfc;
+  padding: 0.9rem;
+  margin-top: 0.9rem;
+}
+
+.attendance-location-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.attendance-location-header h3 {
+  color: #173653;
+  font-size: 0.82rem;
+  font-weight: 750;
+}
+
+.attendance-location-header p {
+  color: #6b8190;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  margin-top: 0.2rem;
+}
+
+.gps-refresh-button {
+  flex-shrink: 0;
+  font-size: 0.68rem;
+  padding: 0.45rem 0.65rem;
+}
+
+.attendance-location-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+}
+
+.attendance-location-options label {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  border: 1px solid #dce7ec;
+  border-radius: 8px;
+  background: #ffffff;
+  cursor: pointer;
+  padding: 0.65rem;
+}
+
+.attendance-location-options label.selected {
+  border-color: #11a9bd;
+  box-shadow: 0 0 0 2px rgba(17, 169, 189, 0.1);
+}
+
+.attendance-location-options input {
+  accent-color: #0c9db1;
+  margin-top: 0.12rem;
+}
+
+.attendance-location-options span,
+.attendance-location-options strong,
+.attendance-location-options small {
+  display: block;
+}
+
+.attendance-location-options strong {
+  color: #35556c;
+  font-size: 0.68rem;
+}
+
+.attendance-location-options small {
+  color: #78909e;
+  font-size: 0.62rem;
+  line-height: 1.4;
+  margin-top: 0.16rem;
+}
+
+.attendance-gps-status,
+.attendance-gps-error,
+.attendance-location-warning {
+  border-radius: 7px;
+  font-size: 0.68rem;
+  line-height: 1.45;
+  margin-top: 0.65rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.attendance-gps-status {
+  background: #eef3f6;
+  color: #607786;
+}
+
+.attendance-gps-status.inside {
+  background: #e3f8eb;
+  color: #177245;
+}
+
+.attendance-gps-status.outside,
+.attendance-location-warning,
+.attendance-gps-error {
+  background: #fff0f0;
+  color: #a32929;
+}
+
+.attendance-gps-status.unknown {
+  background: #fff8e7;
+  color: #936716;
+}
+
+.attendance-outside-form {
+  margin-top: 0.7rem;
+  padding-top: 0.7rem;
+  border-top: 1px solid #dce7ec;
+}
+
+.attendance-outside-form .notes-input {
+  background: #ffffff;
+  margin-bottom: 0.65rem;
+}
+
 .detail-button {
   color: #2563eb;
   font-size: 0.74rem;
@@ -1071,10 +1194,33 @@
   margin-bottom: 1rem;
 }
 
+.location-settings-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  grid-column: 1 / -1;
+  margin-bottom: 0.35rem;
+}
+
+.location-settings-actions small {
+  color: #64748b;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
 .detail-item {
   background-color: #f8fafc;
   border-radius: 8px;
   padding: 0.65rem 0.75rem;
+}
+
+.table-subtext {
+  display: block;
+  color: #64748b;
+  font-size: 0.68rem;
+  line-height: 1.35;
+  margin-top: 0.15rem;
 }
 
 .detail-item span,
@@ -3491,6 +3637,10 @@
   color: #ffffff;
 }
 
+.office-location-card {
+  margin-top: 0.85rem;
+}
+
 .spv-location-title {
   font-size: 0.62rem;
   font-weight: 700;
@@ -3499,6 +3649,11 @@
 .spv-location-title span {
   color: #70e3dc;
   margin-right: 0.25rem;
+}
+
+.spv-location-mode {
+  color: #35556c;
+  font-size: 0.62rem;
 }
 
 .spv-location-card > small {
@@ -3534,6 +3689,23 @@
 }
 
 @media (max-width: 760px) {
+  .attendance-location-header,
+  .attendance-location-options {
+    grid-template-columns: 1fr;
+  }
+
+  .attendance-location-header {
+    flex-direction: column;
+  }
+
+  .gps-refresh-button {
+    align-self: flex-start;
+  }
+
+  .attendance-location-options {
+    display: grid;
+  }
+
   .spv-attendance-page .page-header {
     align-items: flex-start;
     flex-direction: column;

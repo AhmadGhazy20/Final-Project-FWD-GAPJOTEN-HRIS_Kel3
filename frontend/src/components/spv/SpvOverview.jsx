@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { leaveTypeLabel } from '../../utils/formatters.js';
+import { attendanceLocationDetail, attendanceLocationLabel, leaveTypeLabel } from '../../utils/formatters.js';
 
 const durationDays = (start, end) => {
   const diff = new Date(end) - new Date(start);
@@ -93,7 +93,7 @@ const SpvOverview = ({
     if ((inlineKpiFilter && kpiFilter !== 'all') || q) {
       return filtered;
     }
-    return filtered.slice(0, 4);
+    return filtered;
   }, [inlineKpiFilter, kpiFilter, searchQuery, sourceRows]);
 
   const kpiCards = [
@@ -150,13 +150,14 @@ const SpvOverview = ({
               <th>ANGGOTA</th>
               <th>CLOCK IN</th>
               <th>STATUS</th>
+              <th>MODE LOKASI</th>
               <th>LOKASI</th>
             </tr>
           </thead>
           <tbody>
             {visibleMembers.length === 0 ? (
               <tr>
-                <td colSpan="4" className="spv-empty-cell">Belum ada data kehadiran anggota tim yang cocok.</td>
+                <td colSpan="5" className="spv-empty-cell">Belum ada data kehadiran anggota tim yang cocok.</td>
               </tr>
             ) : visibleMembers.map((row) => {
               const status = getAttendanceStatus(row.status);
@@ -171,6 +172,10 @@ const SpvOverview = ({
                   <td className="spv-clock-time">{row.clockIn ? String(row.clockIn).slice(0, 5) : '—'}</td>
                   <td>
                     <span className={`spv-status ${status.tone}`}>{status.label}</span>
+                  </td>
+                  <td>
+                    <strong className="spv-location-mode">{attendanceLocationLabel(row.locationMode)}</strong>
+                    <small className="table-subtext">{attendanceLocationDetail(row)}</small>
                   </td>
                   <td className="spv-location">{row.location || '—'}</td>
                 </tr>

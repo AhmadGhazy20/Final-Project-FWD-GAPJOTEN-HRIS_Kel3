@@ -12,6 +12,10 @@ class AttendanceRuleService
     public const DEFAULT_WORK_END = '17:00';
     public const DEFAULT_LATE_TOLERANCE_MINUTES = 0;
     public const DEFAULT_OVERTIME_START = '18:00';
+    public const DEFAULT_OFFICE_LOCATION = 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat';
+    public const DEFAULT_OFFICE_LATITUDE = -6.40091;
+    public const DEFAULT_OFFICE_LONGITUDE = 106.87186;
+    public const DEFAULT_OFFICE_RADIUS_METERS = 100;
 
     /** @var array<string, bool> */
     private array $columnCache = [];
@@ -50,6 +54,129 @@ class AttendanceRuleService
             'lateDeadline' => $lateDeadline,
             'overtimeStart' => $overtimeStart,
         ];
+    }
+
+    /**
+     * Load the office geofence configuration with safe defaults.
+     */
+    public function getOfficeLocation(): array
+    {
+        $rows = DB::table('system_settings')
+            ->whereIn('setting_key', [
+                'office_location',
+                'office_latitude',
+                'office_longitude',
+                'office_radius_meters',
+            ])
+            ->pluck('setting_value', 'setting_key')
+            ->all();
+
+        $latitude = is_numeric($rows['office_latitude'] ?? null)
+            && (float) $rows['office_latitude'] >= -90
+            && (float) $rows['office_latitude'] <= 90
+            ? (float) $rows['office_latitude']
+            : self::DEFAULT_OFFICE_LATITUDE;
+        $longitude = is_numeric($rows['office_longitude'] ?? null)
+            && (float) $rows['office_longitude'] >= -180
+            && (float) $rows['office_longitude'] <= 180
+            ? (float) $rows['office_longitude']
+            : self::DEFAULT_OFFICE_LONGITUDE;
+        $radius = is_numeric($rows['office_radius_meters'] ?? null)
+            && (int) $rows['office_radius_meters'] > 0
+            ? (int) $rows['office_radius_meters']
+            : self::DEFAULT_OFFICE_RADIUS_METERS;
+        $location = trim((string) ($rows['office_location'] ?? ''));
+
+        return [
+            'officeLocation' => $location !== '' ? $location : self::DEFAULT_OFFICE_LOCATION,
+            'officeLatitude' => $latitude,
+            'officeLongitude' => $longitude,
+            'officeRadiusMeters' => $radius,
+        ];
+    }
+
+    /**
+     * Validate and normalize the location payload for a Clock In/Out request.
+     */
+    public function validateAttendanceLocation(array $data): array
+    {
+        $mode = $data['location_mode'] ?? 'inside_office';
+        $latitude = $data['latitude'] ?? null;
+        $longitude = $data['longitude'] ?? null;
+        $reason = trim((string) ($data['outside_reason'] ?? ''));
+        $duration = trim((string) ($data['outside_duration'] ?? ''));
+        $hasLatitude = $latitude !== null && $latitude !== '';
+        $hasLongitude = $longitude !== null && $longitude !== '';
+
+        if ($hasLatitude !== $hasLongitude) {
+            return [
+                'valid' => false,
+                'message' => 'Koordinat GPS harus diisi lengkap (latitude dan longitude).',
+            ];
+        }
+
+        $office = $this->getOfficeLocation();
+        $distance = null;
+        if ($hasLatitude && $hasLongitude) {
+            $distance = $this->distanceInMeters(
+                (float) $latitude,
+                (float) $longitude,
+                $office['officeLatitude'],
+                $office['officeLongitude']
+            );
+        }
+
+        if ($mode === 'inside_office') {
+            if ($distance === null) {
+                return [
+                    'valid' => false,
+                    'message' => 'Koordinat GPS wajib tersedia untuk absensi di dalam kantor.',
+                ];
+            }
+
+            if ($distance > $office['officeRadiusMeters']) {
+                return [
+                    'valid' => false,
+                    'message' => sprintf(
+                        'Tidak bisa absen karena Anda berada di luar zona kantor (jarak %d m, maksimal radius %d m).',
+                        $distance,
+                        $office['officeRadiusMeters']
+                    ),
+                ];
+            }
+        }
+
+        if ($mode === 'outside_office' && ($reason === '' || $duration === '')) {
+            return [
+                'valid' => false,
+                'message' => 'Alasan dan durasi absen di luar kantor wajib diisi.',
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'locationMode' => $mode,
+            'latitude' => $hasLatitude ? round((float) $latitude, 7) : null,
+            'longitude' => $hasLongitude ? round((float) $longitude, 7) : null,
+            'distanceMeters' => $distance,
+            'outsideReason' => $mode === 'outside_office' ? $reason : null,
+            'outsideDuration' => $mode === 'outside_office' ? $duration : null,
+        ];
+    }
+
+    public function distanceInMeters(float $latitude, float $longitude, float $officeLatitude, float $officeLongitude): int
+    {
+        $earthRadius = 6371000;
+        $latitudeDelta = deg2rad($officeLatitude - $latitude);
+        $longitudeDelta = deg2rad($officeLongitude - $longitude);
+        $latitudeOne = deg2rad($latitude);
+        $latitudeTwo = deg2rad($officeLatitude);
+
+        $a = sin($latitudeDelta / 2) ** 2
+            + cos($latitudeOne) * cos($latitudeTwo) * sin($longitudeDelta / 2) ** 2;
+        $distance = 2 * $earthRadius * asin(min(1, sqrt($a)));
+
+        return (int) round($distance);
     }
 
     public function lateDeadlineAt(string $date, ?array $rules = null): Carbon

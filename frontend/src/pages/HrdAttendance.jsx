@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
-import { attendanceStatusLabel, formatDate } from '../utils/formatters.js';
+import {
+  attendanceLocationDetail,
+  attendanceLocationLabel,
+  attendanceStatusLabel,
+  formatDate,
+} from '../utils/formatters.js';
 
 const HrdAttendance = () => {
   const [tab, setTab] = useState('today');
@@ -318,6 +323,7 @@ const HrdAttendance = () => {
                     <th>Clock In</th>
                     <th>Clock Out</th>
                     <th>Metode</th>
+                    <th>Mode Lokasi</th>
                     <th>Status</th>
                     <th>Catatan</th>
                   </tr>
@@ -331,6 +337,10 @@ const HrdAttendance = () => {
                       <td>{row.clockIn || '-'}</td>
                       <td>{row.clockOut || '-'}</td>
                       <td>{row.method ? row.method.toUpperCase() : '-'}</td>
+                      <td>
+                        <strong>{attendanceLocationLabel(row.locationMode)}</strong>
+                        <small className="table-subtext">{attendanceLocationDetail(row)}</small>
+                      </td>
                       <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
                       <td>{row.notes || '-'}</td>
                     </tr>
@@ -351,9 +361,10 @@ const HrdAttendance = () => {
                   <th>Nama</th>
                   <th>Departemen</th>
                   <th>Clock In</th>
-                  <th>Clock Out</th>
-                  <th>Metode</th>
-                  <th>Status</th>
+                    <th>Clock Out</th>
+                    <th>Metode</th>
+                    <th>Mode Lokasi</th>
+                    <th>Status</th>
                   <th>Catatan</th>
                 </tr>
               </thead>
@@ -365,9 +376,13 @@ const HrdAttendance = () => {
                     <td>{row.fullName}</td>
                     <td>{row.department || '-'}</td>
                     <td>{row.clockIn || '-'}</td>
-                    <td>{row.clockOut || '-'}</td>
-                    <td>{row.method ? row.method.toUpperCase() : '-'}</td>
-                    <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
+                      <td>{row.clockOut || '-'}</td>
+                      <td>{row.method ? row.method.toUpperCase() : '-'}</td>
+                      <td>
+                        <strong>{attendanceLocationLabel(row.locationMode)}</strong>
+                        <small className="table-subtext">{attendanceLocationDetail(row)}</small>
+                      </td>
+                      <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
                     <td>{row.notes || '-'}</td>
                   </tr>
                 ))}

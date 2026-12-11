@@ -16,7 +16,10 @@ class HrdController extends Controller
 {
     private const DEFAULT_SETTINGS = [
         'company_name' => 'GAPJOTEN Technology Solutions',
-        'office_location' => 'Jakarta - Kantor Pusat',
+        'office_location' => AttendanceRuleService::DEFAULT_OFFICE_LOCATION,
+        'office_latitude' => '-6.40091',
+        'office_longitude' => '106.87186',
+        'office_radius_meters' => '100',
         'work_start' => '08:00',
         'work_end' => '17:00',
         'late_tolerance_minutes' => '0',
@@ -176,6 +179,12 @@ class HrdController extends Controller
                 'attendances.clock_out',
                 'attendances.status',
                 'attendances.method',
+                'attendances.location_mode',
+                'attendances.latitude',
+                'attendances.longitude',
+                'attendances.distance_meters',
+                'attendances.outside_reason',
+                'attendances.outside_duration',
                 'attendances.notes'
             )
             ->get()
@@ -703,6 +712,12 @@ class HrdController extends Controller
                 'status' => $row->status,
                 'method' => $row->method,
                 'livenessPassed' => (bool) $row->liveness_passed,
+                'locationMode' => $row->location_mode ?? null,
+                'latitude' => isset($row->latitude) && $row->latitude !== null ? (float) $row->latitude : null,
+                'longitude' => isset($row->longitude) && $row->longitude !== null ? (float) $row->longitude : null,
+                'distanceMeters' => isset($row->distance_meters) && $row->distance_meters !== null ? (int) $row->distance_meters : null,
+                'outsideReason' => $row->outside_reason ?? null,
+                'outsideDuration' => $row->outside_duration ?? null,
                 'notes' => $row->notes,
             ])
             ->values();
@@ -733,6 +748,12 @@ class HrdController extends Controller
                 'attendances.clock_out',
                 'attendances.status',
                 'attendances.method',
+                'attendances.location_mode',
+                'attendances.latitude',
+                'attendances.longitude',
+                'attendances.distance_meters',
+                'attendances.outside_reason',
+                'attendances.outside_duration',
                 'attendances.notes'
             )
             ->get()
@@ -747,6 +768,12 @@ class HrdController extends Controller
                 'clockOut' => $row->clock_out,
                 'status' => $row->status ?: 'not_checked_in',
                 'method' => $row->method,
+                'locationMode' => $row->location_mode ?? null,
+                'latitude' => isset($row->latitude) && $row->latitude !== null ? (float) $row->latitude : null,
+                'longitude' => isset($row->longitude) && $row->longitude !== null ? (float) $row->longitude : null,
+                'distanceMeters' => isset($row->distance_meters) && $row->distance_meters !== null ? (int) $row->distance_meters : null,
+                'outsideReason' => $row->outside_reason ?? null,
+                'outsideDuration' => $row->outside_duration ?? null,
                 'notes' => $row->notes,
             ])
             ->values();
@@ -822,6 +849,12 @@ class HrdController extends Controller
             'status' => $status,
             'method' => $data['method'] ?? 'manual',
             'liveness_passed' => ($data['method'] ?? 'manual') === 'face' ? 1 : 0,
+            'location_mode' => 'inside_office',
+            'latitude' => null,
+            'longitude' => null,
+            'distance_meters' => null,
+            'outside_reason' => null,
+            'outside_duration' => null,
             'notes' => $data['notes'] ?? 'Dicatat/dikoreksi oleh HRD',
             'updated_at' => $now,
         ], $this->attendanceRules->metricWritePayload([
@@ -1222,6 +1255,9 @@ class HrdController extends Controller
         $data = $request->validate([
             'company_name' => ['required', 'string', 'max:150'],
             'office_location' => ['required', 'string', 'max:150'],
+            'office_latitude' => ['required', 'numeric', 'between:-90,90'],
+            'office_longitude' => ['required', 'numeric', 'between:-180,180'],
+            'office_radius_meters' => ['required', 'integer', 'min:1', 'max:100000'],
             'work_start' => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'work_end' => ['required', 'regex:/^\d{2}:\d{2}$/'],
             'late_tolerance_minutes' => ['required', 'integer', 'min:0', 'max:120'],
@@ -1234,6 +1270,9 @@ class HrdController extends Controller
         $descriptions = [
             'company_name' => 'Nama resmi perusahaan',
             'office_location' => 'Lokasi kantor operasional utama',
+            'office_latitude' => 'Latitude titik kantor untuk geofencing',
+            'office_longitude' => 'Longitude titik kantor untuk geofencing',
+            'office_radius_meters' => 'Radius geofence kantor dalam meter',
             'work_start' => 'Jam masuk kerja standar (WIB)',
             'work_end' => 'Jam pulang kerja standar (WIB)',
             'late_tolerance_minutes' => 'Batas toleransi keterlambatan (menit)',
@@ -1707,6 +1746,12 @@ class HrdController extends Controller
                 'attendances.clock_out',
                 'attendances.status',
                 'attendances.method',
+                'attendances.location_mode',
+                'attendances.latitude',
+                'attendances.longitude',
+                'attendances.distance_meters',
+                'attendances.outside_reason',
+                'attendances.outside_duration',
                 'attendances.notes'
             );
 
@@ -1740,6 +1785,12 @@ class HrdController extends Controller
                 'clockOut' => $row->clock_out,
                 'status' => $row->status,
                 'method' => $row->method,
+                'locationMode' => $row->location_mode ?? null,
+                'latitude' => isset($row->latitude) && $row->latitude !== null ? (float) $row->latitude : null,
+                'longitude' => isset($row->longitude) && $row->longitude !== null ? (float) $row->longitude : null,
+                'distanceMeters' => isset($row->distance_meters) && $row->distance_meters !== null ? (int) $row->distance_meters : null,
+                'outsideReason' => $row->outside_reason ?? null,
+                'outsideDuration' => $row->outside_duration ?? null,
                 'notes' => $row->notes,
             ])
             ->values();

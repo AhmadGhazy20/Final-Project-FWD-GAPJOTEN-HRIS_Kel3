@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { api } from '../services/api.js';
 import {
   attendanceStatusLabel,
+  attendanceLocationDetail,
+  attendanceLocationLabel,
   formatDate,
   formatLiveDuration,
   formatMinutesShort,
@@ -92,6 +94,7 @@ const AttendanceHistory = () => {
                   <th>Telat</th>
                   <th>Lembur</th>
                   <th>Metode</th>
+                  <th>Mode Lokasi</th>
                   <th>Status</th>
                   <th>Catatan</th>
                 </tr>
@@ -126,6 +129,10 @@ const AttendanceHistory = () => {
                       )}
                     </td>
                     <td>{row.method ? row.method.toUpperCase() : '-'}</td>
+                    <td>
+                      <strong>{attendanceLocationLabel(row.locationMode)}</strong>
+                      <small className="table-subtext">{attendanceLocationDetail(row)}</small>
+                    </td>
                     <td><span className={`status-badge status-${row.status}`}>{attendanceStatusLabel(row.status)}</span></td>
                     <td>{row.notes || '-'}</td>
                   </tr>

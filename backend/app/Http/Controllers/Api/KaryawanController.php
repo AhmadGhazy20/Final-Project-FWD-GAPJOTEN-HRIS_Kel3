@@ -190,6 +190,7 @@ class KaryawanController extends Controller
             ->first(['consent_at', 'retention_until']);
 
         $rules = $this->attendanceRules->getRules();
+        $office = $this->attendanceRules->getOfficeLocation();
 
         return response()->json([
             'success' => true,
@@ -201,6 +202,10 @@ class KaryawanController extends Controller
                     'consentAt' => $faceReg?->consent_at,
                     'retentionUntil' => $faceReg?->retention_until,
                 ],
+                'officeLocation' => $office['officeLocation'],
+                'officeLatitude' => $office['officeLatitude'],
+                'officeLongitude' => $office['officeLongitude'],
+                'officeRadiusMeters' => $office['officeRadiusMeters'],
                 'settings' => [
                     'workStart' => $rules['workStart'],
                     'workEnd' => $rules['workEnd'],
@@ -255,12 +260,18 @@ class KaryawanController extends Controller
 
     public function clockIn(Request $request): JsonResponse
     {
+        $this->normalizeLocationInput($request);
         $data = $request->validate([
             'method' => ['sometimes', 'string', 'in:face,manual'],
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
             'early_leave_reason' => ['nullable', 'string', 'max:255'],
+            'location_mode' => ['required', 'string', 'in:inside_office,outside_office'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'outside_reason' => ['nullable', 'string', 'max:500'],
+            'outside_duration' => ['nullable', 'string', 'max:100'],
         ]);
 
         $employee = $this->karyawanProfile($request);
@@ -270,6 +281,14 @@ class KaryawanController extends Controller
 
         $method = $data['method'] ?? 'face';
         $livenessPassed = (bool) ($data['liveness_passed'] ?? ($method === 'face'));
+        $location = $this->attendanceRules->validateAttendanceLocation($data);
+
+        if (! $location['valid']) {
+            return response()->json([
+                'success' => false,
+                'message' => $location['message'],
+            ], 422);
+        }
 
         if ($method === 'manual' && ! $this->allowAlternativeAttendanceSetting()) {
             return response()->json([
@@ -332,7 +351,7 @@ class KaryawanController extends Controller
                 'notes' => $notes,
                 'created_at' => $now,
                 'updated_at' => $now,
-            ], $metricPayload));
+            ], $metricPayload, $this->locationWritePayload($location)));
         } else {
             DB::table('attendances')->where('id', $existing->id)->update(array_merge([
                 'clock_in' => $now->format('H:i:s'),
@@ -341,7 +360,7 @@ class KaryawanController extends Controller
                 'liveness_passed' => $livenessPassed ? 1 : 0,
                 'notes' => $notes,
                 'updated_at' => $now,
-            ], $metricPayload));
+            ], $metricPayload, $this->locationWritePayload($location)));
         }
 
         $saved = DB::table('attendances')
@@ -360,12 +379,18 @@ class KaryawanController extends Controller
 
     public function clockOut(Request $request): JsonResponse
     {
+        $this->normalizeLocationInput($request);
         $data = $request->validate([
             'method' => ['sometimes', 'string', 'in:face,manual'],
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
             'early_leave_reason' => ['nullable', 'string', 'max:255'],
+            'location_mode' => ['required', 'string', 'in:inside_office,outside_office'],
+            'latitude' => ['nullable', 'numeric', 'between:-90,90'],
+            'longitude' => ['nullable', 'numeric', 'between:-180,180'],
+            'outside_reason' => ['nullable', 'string', 'max:500'],
+            'outside_duration' => ['nullable', 'string', 'max:100'],
         ]);
 
         $employee = $this->karyawanProfile($request);
@@ -375,6 +400,14 @@ class KaryawanController extends Controller
 
         $method = $data['method'] ?? 'face';
         $livenessPassed = (bool) ($data['liveness_passed'] ?? ($method === 'face'));
+        $location = $this->attendanceRules->validateAttendanceLocation($data);
+
+        if (! $location['valid']) {
+            return response()->json([
+                'success' => false,
+                'message' => $location['message'],
+            ], 422);
+        }
 
         if ($method === 'manual' && ! $this->allowAlternativeAttendanceSetting()) {
             return response()->json([
@@ -445,7 +478,7 @@ class KaryawanController extends Controller
             'clock_out' => $now->format('H:i:s'),
             'notes' => empty($noteParts) ? null : implode(' | ', array_unique($noteParts)),
             'updated_at' => $now,
-        ], $metricPayload));
+        ], $metricPayload, $this->locationWritePayload($location)));
 
         $saved = DB::table('attendances')->where('id', $existing->id)->first();
 
@@ -694,6 +727,12 @@ class KaryawanController extends Controller
                 'livenessPassed' => null,
                 'faceMatchScore' => null,
                 'notes' => null,
+                'locationMode' => null,
+                'latitude' => null,
+                'longitude' => null,
+                'distanceMeters' => null,
+                'outsideReason' => null,
+                'outsideDuration' => null,
                 'elapsedSeconds' => null,
                 'elapsedMinutes' => null,
                 'isOvertime' => false,
@@ -721,6 +760,12 @@ class KaryawanController extends Controller
                 ? round((float) $row->face_match_score, 1)
                 : null,
             'notes' => $row->notes,
+            'locationMode' => $row->location_mode ?? null,
+            'latitude' => isset($row->latitude) && $row->latitude !== null ? (float) $row->latitude : null,
+            'longitude' => isset($row->longitude) && $row->longitude !== null ? (float) $row->longitude : null,
+            'distanceMeters' => isset($row->distance_meters) && $row->distance_meters !== null ? (int) $row->distance_meters : null,
+            'outsideReason' => $row->outside_reason ?? null,
+            'outsideDuration' => $row->outside_duration ?? null,
             'elapsedSeconds' => $elapsedSeconds,
             'elapsedMinutes' => $elapsedSeconds !== null ? intdiv($elapsedSeconds, 60) : null,
             'isOvertime' => $metrics['isOvertime'],
@@ -777,6 +822,27 @@ class KaryawanController extends Controller
         $val = DB::table('system_settings')->where('setting_key', 'allow_alternative_attendance')->value('setting_value');
 
         return $val === null || (string) $val === '1';
+    }
+
+    private function normalizeLocationInput(Request $request): void
+    {
+        $request->merge([
+            'location_mode' => $request->input('location_mode', $request->input('locationMode', 'inside_office')),
+            'outside_reason' => $request->input('outside_reason', $request->input('outsideReason')),
+            'outside_duration' => $request->input('outside_duration', $request->input('outsideDuration')),
+        ]);
+    }
+
+    private function locationWritePayload(array $location): array
+    {
+        return [
+            'location_mode' => $location['locationMode'],
+            'latitude' => $location['latitude'],
+            'longitude' => $location['longitude'],
+            'distance_meters' => $location['distanceMeters'],
+            'outside_reason' => $location['outsideReason'],
+            'outside_duration' => $location['outsideDuration'],
+        ];
     }
 
     private function verifyFaceAgainstRegistration(int $employeeId, ?string $liveSignature): array

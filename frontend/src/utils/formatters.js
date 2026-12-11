@@ -10,6 +10,27 @@ export const attendanceStatusLabel = (status) => {
   return labels[status] || status;
 };
 
+export const attendanceLocationLabel = (mode) => {
+  if (mode === 'inside_office') return 'Dalam Kantor';
+  if (mode === 'outside_office') return 'Luar Kantor';
+  return '-';
+};
+
+export const attendanceLocationDetail = (row) => {
+  const coordinates = row?.latitude !== null && row?.latitude !== undefined
+    && row?.longitude !== null && row?.longitude !== undefined
+    ? `GPS ${Number(row.latitude).toFixed(7)}, ${Number(row.longitude).toFixed(7)}`
+    : null;
+
+  if (row?.locationMode === 'outside_office') {
+    return [coordinates, row.outsideReason, row.outsideDuration].filter(Boolean).join(' · ') || '-';
+  }
+
+  return [coordinates, row?.distanceMeters !== null && row?.distanceMeters !== undefined
+    ? `Jarak ${row.distanceMeters} m`
+    : null].filter(Boolean).join(' · ') || '-';
+};
+
 export const leaveStatusLabel = (status) => {
   const labels = {
     pending: 'Menunggu SPV',

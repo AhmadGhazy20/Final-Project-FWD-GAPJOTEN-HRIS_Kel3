@@ -5,9 +5,13 @@ import { api } from '../services/api.js';
 const HrdSettings = () => {
   const [loading, setLoading] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [locatingOffice, setLocatingOffice] = useState(false);
   const [settings, setSettings] = useState({
     company_name: 'GAPJOTEN Technology Solutions',
-    office_location: 'Jakarta - Kantor Pusat',
+    office_location: 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat',
+    office_latitude: '-6.40091',
+    office_longitude: '106.87186',
+    office_radius_meters: 100,
     work_start: '08:00',
     work_end: '17:00',
     late_tolerance_minutes: 0,
@@ -31,7 +35,10 @@ const HrdSettings = () => {
       const s = res.data?.settings || {};
       setSettings({
         company_name: s.company_name || 'GAPJOTEN Technology Solutions',
-        office_location: s.office_location || 'Jakarta - Kantor Pusat',
+        office_location: s.office_location || 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat',
+        office_latitude: s.office_latitude || '-6.40091',
+        office_longitude: s.office_longitude || '106.87186',
+        office_radius_meters: Number(s.office_radius_meters ?? 100),
         work_start: s.work_start || '08:00',
         work_end: s.work_end || '17:00',
         late_tolerance_minutes: Number(s.late_tolerance_minutes ?? 0),
@@ -74,6 +81,9 @@ const HrdSettings = () => {
         late_tolerance_minutes: Number(settings.late_tolerance_minutes),
         annual_leave_quota: Number(settings.annual_leave_quota),
         biometric_retention_days: Number(settings.biometric_retention_days),
+        office_latitude: Number(settings.office_latitude),
+        office_longitude: Number(settings.office_longitude),
+        office_radius_meters: Number(settings.office_radius_meters),
       });
       setFeedback({ message: res.message, error: '' });
     } catch (err) {
@@ -81,6 +91,35 @@ const HrdSettings = () => {
     } finally {
       setSavingSettings(false);
     }
+  };
+
+  const handleUseCurrentLocation = () => {
+    if (!navigator.geolocation) {
+      setFeedback({ message: '', error: 'Browser ini tidak mendukung akses lokasi GPS.' });
+      return;
+    }
+
+    setLocatingOffice(true);
+    setFeedback({ message: '', error: '' });
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setSettings((prev) => ({
+          ...prev,
+          office_latitude: position.coords.latitude.toFixed(7),
+          office_longitude: position.coords.longitude.toFixed(7),
+        }));
+        setFeedback({ message: 'Koordinat kantor berhasil diambil dari lokasi perangkat.', error: '' });
+        setLocatingOffice(false);
+      },
+      (error) => {
+        const message = error.code === error.PERMISSION_DENIED
+          ? 'Izin lokasi ditolak. Izinkan akses lokasi di browser lalu coba lagi.'
+          : 'Lokasi perangkat tidak berhasil diambil. Pastikan GPS aktif lalu coba lagi.';
+        setFeedback({ message: '', error: message });
+        setLocatingOffice(false);
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
   };
 
   const handleSaveAccount = async (accId) => {
@@ -184,6 +223,53 @@ const HrdSettings = () => {
                   onChange={(e) => setSettings({ ...settings, office_location: e.target.value })}
                   required
                 />
+              </div>
+              <div>
+                <label className="notes-label" htmlFor="set-lat">Latitude Kantor</label>
+                <input
+                  id="set-lat"
+                  type="number"
+                  step="0.0000001"
+                  min="-90"
+                  max="90"
+                  className="notes-input"
+                  value={settings.office_latitude}
+                  onChange={(e) => setSettings({ ...settings, office_latitude: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="notes-label" htmlFor="set-lng">Longitude Kantor</label>
+                <input
+                  id="set-lng"
+                  type="number"
+                  step="0.0000001"
+                  min="-180"
+                  max="180"
+                  className="notes-input"
+                  value={settings.office_longitude}
+                  onChange={(e) => setSettings({ ...settings, office_longitude: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="notes-label" htmlFor="set-radius">Radius Geofence (Meter)</label>
+                <input
+                  id="set-radius"
+                  type="number"
+                  min="1"
+                  max="100000"
+                  className="notes-input"
+                  value={settings.office_radius_meters}
+                  onChange={(e) => setSettings({ ...settings, office_radius_meters: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="location-settings-actions">
+                <button type="button" className="btn-secondary" onClick={handleUseCurrentLocation} disabled={locatingOffice}>
+                  {locatingOffice ? 'Mengambil Lokasi...' : 'Ambil Lokasi Saya Sekarang'}
+                </button>
+                <small>Gunakan saat perangkat berada tepat di titik kantor yang ingin dijadikan pusat geofence.</small>
               </div>
               <div>
                 <label className="notes-label" htmlFor="set-start">Jam Masuk (WIB)</label>

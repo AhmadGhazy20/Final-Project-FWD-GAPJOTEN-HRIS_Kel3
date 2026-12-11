@@ -44,6 +44,11 @@ class ApiHrisTest extends TestCase
             $token = $login->json('data.token');
 
             $this->withToken($token)
+                ->getJson('/api/karyawan/attendance')
+                ->assertOk()
+                ->assertJsonStructure(['data' => ['officeLocation', 'officeLatitude', 'officeLongitude', 'officeRadiusMeters']]);
+
+            $this->withToken($token)
                 ->getJson('/api/karyawan/dashboard')
                 ->assertOk()
                 ->assertJsonPath('data.profile.nip', 'EMP003')
@@ -61,19 +66,29 @@ class ApiHrisTest extends TestCase
                 ->postJson('/api/karyawan/attendance/clock-in', [
                     'method' => 'face',
                     'liveness_passed' => true,
+                    'location_mode' => 'inside_office',
+                    'latitude' => -6.40091,
+                    'longitude' => 106.87186,
                     'notes' => 'Verifikasi wajah sukses',
                 ])
                 ->assertCreated()
                 ->assertJsonPath('data.method', 'face');
 
             $this->withToken($token)
-                ->postJson('/api/karyawan/attendance/clock-in')
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'location_mode' => 'inside_office',
+                    'latitude' => -6.40091,
+                    'longitude' => 106.87186,
+                ])
                 ->assertStatus(409);
 
             $this->withToken($token)
                 ->postJson('/api/karyawan/attendance/clock-out', [
                     'method' => 'face',
                     'liveness_passed' => true,
+                    'location_mode' => 'inside_office',
+                    'latitude' => -6.40091,
+                    'longitude' => 106.87186,
                 ])
                 ->assertOk();
 
@@ -119,6 +134,60 @@ class ApiHrisTest extends TestCase
             $this->withToken($token)
                 ->getJson('/api/spv/dashboard')
                 ->assertForbidden();
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    public function test_attendance_location_modes_enforce_geofence_and_outside_details(): void
+    {
+        DB::beginTransaction();
+
+        try {
+            DB::table('attendances')
+                ->where('employee_id', 3)
+                ->whereDate('date', now()->toDateString())
+                ->delete();
+
+            $login = $this->postJson('/api/auth/login', [
+                'email' => 'fadhel@gapjoten.id',
+                'password' => 'karyawan123',
+            ])->assertOk();
+
+            $token = $login->json('data.token');
+            $farLatitude = -6.40191;
+
+            $this->withToken($token)
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'method' => 'manual',
+                    'location_mode' => 'inside_office',
+                    'latitude' => $farLatitude,
+                    'longitude' => 106.87186,
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'Tidak bisa absen karena Anda berada di luar zona kantor (jarak 111 m, maksimal radius 100 m).');
+
+            $this->withToken($token)
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'method' => 'manual',
+                    'location_mode' => 'outside_office',
+                ])
+                ->assertStatus(422)
+                ->assertJsonPath('message', 'Alasan dan durasi absen di luar kantor wajib diisi.');
+
+            $this->withToken($token)
+                ->postJson('/api/karyawan/attendance/clock-in', [
+                    'method' => 'manual',
+                    'location_mode' => 'outside_office',
+                    'latitude' => $farLatitude,
+                    'longitude' => 106.87186,
+                    'outside_reason' => 'Kunjungan klien',
+                    'outside_duration' => '3 Jam',
+                ])
+                ->assertCreated()
+                ->assertJsonPath('data.locationMode', 'outside_office')
+                ->assertJsonPath('data.outsideReason', 'Kunjungan klien')
+                ->assertJsonPath('data.outsideDuration', '3 Jam');
         } finally {
             DB::rollBack();
         }
@@ -189,7 +258,13 @@ class ApiHrisTest extends TestCase
 
         $this->withToken($token)
             ->getJson('/api/spv/attendance/today')
-            ->assertOk();
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['officeLocation', 'officeLatitude', 'officeLongitude', 'officeRadiusMeters', 'rows']]);
+
+        $this->withToken($token)
+            ->getJson('/api/spv/attendance/self')
+            ->assertOk()
+            ->assertJsonStructure(['data' => ['officeLocation', 'officeLatitude', 'officeLongitude', 'officeRadiusMeters']]);
 
         $this->withToken($token)
             ->getJson('/api/spv/attendance/history')
@@ -430,7 +505,10 @@ class ApiHrisTest extends TestCase
             $this->withToken($token)
                 ->putJson('/api/hrd/settings', [
                     'company_name' => 'GAPJOTEN Technology Solutions',
-                    'office_location' => 'Jakarta - Kantor Pusat',
+                    'office_location' => 'Gedung Demo - Lantai 2',
+                    'office_latitude' => -6.40091,
+                    'office_longitude' => 106.87186,
+                    'office_radius_meters' => 100,
                     'work_start' => '08:00',
                     'work_end' => '17:00',
                     'late_tolerance_minutes' => 15,
@@ -440,6 +518,11 @@ class ApiHrisTest extends TestCase
                     'allow_alternative_attendance' => true,
                 ])
                 ->assertOk();
+
+            $this->withToken($karyawanLogin->json('data.token'))
+                ->getJson('/api/karyawan/attendance')
+                ->assertOk()
+                ->assertJsonPath('data.officeLocation', 'Gedung Demo - Lantai 2');
 
             $this->withToken($token)
                 ->getJson('/api/hrd/profile')
@@ -505,6 +588,9 @@ class ApiHrisTest extends TestCase
                     'method' => 'face',
                     'liveness_passed' => true,
                     'face_signature' => $mismatchSig,
+                    'location_mode' => 'inside_office',
+                    'latitude' => -6.40091,
+                    'longitude' => 106.87186,
                 ])
                 ->assertStatus(422);
 
@@ -524,6 +610,9 @@ class ApiHrisTest extends TestCase
                     'method' => 'face',
                     'liveness_passed' => true,
                     'face_signature' => $similarSig,
+                    'location_mode' => 'inside_office',
+                    'latitude' => -6.40091,
+                    'longitude' => 106.87186,
                 ])
                 ->assertCreated()
                 ->assertJsonPath('data.method', 'face');

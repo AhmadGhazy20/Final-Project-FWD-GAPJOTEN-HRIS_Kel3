@@ -18,7 +18,8 @@ class SpvController extends Controller
         }
 
         $today = now()->toDateString();
-        $officeLocation = $this->officeLocationLabel();
+        $office = $this->officeLocationConfig();
+        $officeLocation = $office['officeLocation'];
 
         $teamMemberIds = $this->teamQuery($spv->department_id)
             ->pluck('employees.id')
@@ -50,9 +51,8 @@ class SpvController extends Controller
             ->all();
 
         $todayTeamAttendance = $this->todayMonitoringQuery($spv->department_id)
-            ->limit(6)
             ->get()
-            ->map(fn ($row) => $this->formatMonitoringRow($row, $officeLocation))
+            ->map(fn ($row) => $this->formatMonitoringRow($row))
             ->values();
 
         $pendingLeaves = $this->teamLeaveQuery($spv->department_id)
@@ -88,6 +88,7 @@ class SpvController extends Controller
                     'department' => $spv->department_name,
                     'position' => $spv->position_name,
                 ],
+                'officeLocation' => $officeLocation,
                 'stats' => [
                     'totalMembers' => $totalMembers,
                     'presentToday' => $presentCount,
@@ -160,16 +161,23 @@ class SpvController extends Controller
             return $this->missingSpvResponse();
         }
 
-        $officeLocation = $this->officeLocationLabel();
+        $office = $this->officeLocationConfig();
+        $officeLocation = $office['officeLocation'];
 
         $rows = $this->todayMonitoringQuery($spv->department_id)
             ->get()
-            ->map(fn ($row) => $this->formatMonitoringRow($row, $officeLocation))
+            ->map(fn ($row) => $this->formatMonitoringRow($row))
             ->values();
 
         return response()->json([
             'success' => true,
-            'data' => $rows,
+            'data' => [
+                'officeLocation' => $officeLocation,
+                'officeLatitude' => $office['officeLatitude'] ?? null,
+                'officeLongitude' => $office['officeLongitude'] ?? null,
+                'officeRadiusMeters' => $office['officeRadiusMeters'] ?? null,
+                'rows' => $rows,
+            ],
         ]);
     }
 
@@ -544,6 +552,12 @@ class SpvController extends Controller
                 'attendances.status',
                 'attendances.method',
                 'attendances.liveness_passed',
+                'attendances.location_mode',
+                'attendances.latitude',
+                'attendances.longitude',
+                'attendances.distance_meters',
+                'attendances.outside_reason',
+                'attendances.outside_duration',
                 'attendances.notes'
             )
             ->orderBy('employees.full_name');
@@ -571,7 +585,7 @@ class SpvController extends Controller
             );
     }
 
-    private function formatMonitoringRow(object $row, string $officeLocation = 'Kantor pusat'): array
+    private function formatMonitoringRow(object $row): array
     {
         $status = $row->status ?: 'not_checked_in';
         $hasCheckIn = $row->clock_in !== null || in_array($status, ['present', 'late'], true);
@@ -585,24 +599,42 @@ class SpvController extends Controller
             'clockIn' => $row->clock_in,
             'clockOut' => $row->clock_out,
             'status' => $status,
-            'location' => $hasCheckIn ? $officeLocation : null,
+            'location' => $hasCheckIn ? $this->formatRecordedLocation($row) : null,
             'method' => $row->method,
             'livenessPassed' => $row->liveness_passed !== null ? (bool) $row->liveness_passed : null,
+            'locationMode' => $row->location_mode ?? null,
+            'latitude' => isset($row->latitude) && $row->latitude !== null ? (float) $row->latitude : null,
+            'longitude' => isset($row->longitude) && $row->longitude !== null ? (float) $row->longitude : null,
+            'distanceMeters' => isset($row->distance_meters) && $row->distance_meters !== null ? (int) $row->distance_meters : null,
+            'outsideReason' => $row->outside_reason ?? null,
+            'outsideDuration' => $row->outside_duration ?? null,
             'notes' => $row->notes,
         ];
     }
 
-    private function officeLocationLabel(): string
+    private function formatRecordedLocation(object $row): ?string
     {
-        $raw = (string) (DB::table('system_settings')
-            ->where('setting_key', 'office_location')
-            ->value('setting_value') ?? '');
-
-        if ($raw === '' || stripos($raw, 'kantor pusat') !== false) {
-            return 'Kantor pusat';
+        if ($row->latitude === null || $row->longitude === null) {
+            return 'Koordinat GPS tidak tersedia';
         }
 
-        return $raw;
+        return sprintf('GPS %.7f, %.7f', (float) $row->latitude, (float) $row->longitude);
+    }
+
+    private function officeLocationConfig(): array
+    {
+        $rows = DB::table('system_settings')
+            ->whereIn('setting_key', ['office_location', 'office_latitude', 'office_longitude', 'office_radius_meters'])
+            ->pluck('setting_value', 'setting_key')
+            ->all();
+        $location = trim((string) ($rows['office_location'] ?? ''));
+
+        return [
+            'officeLocation' => $location !== '' ? $location : 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat',
+            'officeLatitude' => is_numeric($rows['office_latitude'] ?? null) && (float) $rows['office_latitude'] >= -90 && (float) $rows['office_latitude'] <= 90 ? (float) $rows['office_latitude'] : -6.40091,
+            'officeLongitude' => is_numeric($rows['office_longitude'] ?? null) && (float) $rows['office_longitude'] >= -180 && (float) $rows['office_longitude'] <= 180 ? (float) $rows['office_longitude'] : 106.87186,
+            'officeRadiusMeters' => is_numeric($rows['office_radius_meters'] ?? null) && (int) $rows['office_radius_meters'] > 0 ? (int) $rows['office_radius_meters'] : 100,
+        ];
     }
 
     private function buildWeeklyAvailability(array $teamMemberIds, int $totalMembers): array

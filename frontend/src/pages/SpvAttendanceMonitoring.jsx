@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../services/api.js';
-import { attendanceStatusLabel } from '../utils/formatters.js';
+import { attendanceLocationDetail, attendanceLocationLabel, attendanceStatusLabel } from '../utils/formatters.js';
 
 const VALID_FILTERS = ['semua', 'hadir', 'present', 'late', 'not_checked_in', 'sick', 'leave'];
 
@@ -29,7 +29,7 @@ const SpvAttendanceMonitoring = () => {
     const fetchToday = async () => {
       try {
         const res = await api.getSpvAttendanceToday();
-        setRows(res.data || []);
+        setRows(res.data?.rows || res.data || []);
       } catch (err) {
         setError(err.message || 'Gagal memuat monitoring absensi');
       } finally {
@@ -107,6 +107,7 @@ const SpvAttendanceMonitoring = () => {
                   <th>CLOCK IN</th>
                   <th>CLOCK OUT</th>
                   <th>METODE</th>
+                  <th>MODE LOKASI</th>
                   <th>STATUS</th>
                   <th>CATATAN</th>
                 </tr>
@@ -124,6 +125,10 @@ const SpvAttendanceMonitoring = () => {
                     <td className="spv-clock-time">{row.clockIn ? String(row.clockIn).slice(0, 5) : '—'}</td>
                     <td className="spv-clock-time">{row.clockOut ? String(row.clockOut).slice(0, 5) : '—'}</td>
                     <td>{row.method ? row.method.toUpperCase() : '—'}</td>
+                    <td>
+                      <strong>{attendanceLocationLabel(row.locationMode)}</strong>
+                      <small className="table-subtext">{attendanceLocationDetail(row)}</small>
+                    </td>
                     <td>
                       <span className={`status-badge status-${row.status}`}>
                         {attendanceStatusLabel(row.status)}

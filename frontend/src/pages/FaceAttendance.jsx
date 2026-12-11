@@ -5,6 +5,18 @@ import { useLiveDuration } from '../hooks/useLiveDuration.js';
 import { extractFaceDescriptor, loadFaceModels } from '../utils/faceSignature.js';
 import { attendanceStatusLabel, formatDateTime } from '../utils/formatters.js';
 
+const distanceInMeters = (latitude, longitude, officeLatitude, officeLongitude) => {
+  const earthRadius = 6371000;
+  const latitudeDelta = ((officeLatitude - latitude) * Math.PI) / 180;
+  const longitudeDelta = ((officeLongitude - longitude) * Math.PI) / 180;
+  const latitudeOne = (latitude * Math.PI) / 180;
+  const latitudeTwo = (officeLatitude * Math.PI) / 180;
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(latitudeOne) * Math.cos(latitudeTwo) * Math.sin(longitudeDelta / 2) ** 2;
+
+  return Math.round(2 * earthRadius * Math.asin(Math.min(1, Math.sqrt(a))));
+};
+
 const FaceAttendance = () => {
   const videoRef = useRef(null);
   const canvasRef = useRef(null);
@@ -12,6 +24,12 @@ const FaceAttendance = () => {
 
   const [now, setNow] = useState(new Date());
   const [data, setData] = useState(null);
+  const [locationMode, setLocationMode] = useState('inside_office');
+  const [gpsPosition, setGpsPosition] = useState(null);
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+  const [outsideReason, setOutsideReason] = useState('');
+  const [outsideDuration, setOutsideDuration] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [verifying, setVerifying] = useState(false);
@@ -49,6 +67,36 @@ const FaceAttendance = () => {
     }
   };
 
+  const applyGpsPosition = (position) => {
+    setGpsPosition({
+      latitude: position.coords.latitude,
+      longitude: position.coords.longitude,
+      accuracy: position.coords.accuracy,
+    });
+    setGpsError('');
+    setGpsLoading(false);
+  };
+
+  const refreshGpsLocation = () => {
+    if (!navigator.geolocation) {
+      setGpsError('Browser ini tidak mendukung akses lokasi GPS.');
+      return;
+    }
+
+    setGpsLoading(true);
+    setGpsError('');
+    navigator.geolocation.getCurrentPosition(
+      applyGpsPosition,
+      (error) => {
+        setGpsLoading(false);
+        setGpsError(error.code === error.PERMISSION_DENIED
+          ? 'Izin lokasi ditolak. Izinkan akses lokasi di browser lalu coba lagi.'
+          : 'Lokasi GPS belum tersedia. Pastikan GPS aktif lalu coba lagi.');
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  };
+
   const stopCamera = () => {
     if (videoRef.current) {
       videoRef.current.srcObject = null;
@@ -63,13 +111,20 @@ const FaceAttendance = () => {
 
   useEffect(() => {
     loadAttendance();
+    refreshGpsLocation();
     loadFaceModels()
       .then(() => setModelsReady(true))
       .catch(() => {});
     const timer = setInterval(() => setNow(new Date()), 15000);
+    const watchId = navigator.geolocation?.watchPosition(applyGpsPosition, () => {}, {
+      enableHighAccuracy: true,
+      maximumAge: 15000,
+      timeout: 15000,
+    });
 
     return () => {
       clearInterval(timer);
+      if (watchId !== undefined) navigator.geolocation?.clearWatch(watchId);
       stopCamera();
     };
   }, [isSpv]);
@@ -204,6 +259,23 @@ const FaceAttendance = () => {
     const method = useAlternative ? 'manual' : 'face';
     const livenessPassed = method === 'face' ? livenessVerified : false;
 
+    if (locationMode === 'inside_office' && !insideOffice) {
+      setFeedback({
+        message: '',
+        error: currentDistance === null
+          ? 'Lokasi GPS wajib diperbarui sebelum absensi di dalam kantor.'
+          : `Tidak bisa absen karena Anda berada di luar zona kantor. Jarak Anda ${currentDistance} m dari kantor, batas radius ${officeRadiusMeters} m.`,
+      });
+      setSaving(false);
+      return;
+    }
+
+    if (locationMode === 'outside_office' && !outsideDetailsReady) {
+      setFeedback({ message: '', error: 'Alasan dan durasi absen di luar kantor wajib diisi.' });
+      setSaving(false);
+      return;
+    }
+
     if (method === 'face' && (!livenessPassed || !faceSignature)) {
       setFeedback({ message: '', error: 'Silakan aktifkan kamera dan selesaikan pencocokan wajah terlebih dahulu.' });
       setSaving(false);
@@ -226,6 +298,11 @@ const FaceAttendance = () => {
         liveness_passed: livenessPassed,
         ...(method === 'face' ? { face_signature: faceSignature } : {}),
         notes: notes || null,
+        locationMode,
+        latitude: gpsPosition?.latitude ?? null,
+        longitude: gpsPosition?.longitude ?? null,
+        outsideReason: locationMode === 'outside_office' ? outsideReason.trim() : null,
+        outsideDuration: locationMode === 'outside_office' ? outsideDuration.trim() : null,
         ...(earlyLeaveReason ? { early_leave_reason: earlyLeaveReason } : {}),
       };
       const res = action === 'in'
@@ -237,6 +314,8 @@ const FaceAttendance = () => {
       }
       setFeedback({ message: res.message, error: '' });
       setNotes('');
+      setOutsideReason('');
+      setOutsideDuration('');
       setEarlyModalOpen(false);
       setEarlyReason('');
       setEarlyError('');
@@ -256,6 +335,18 @@ const FaceAttendance = () => {
   };
 
   const today = data?.today || {};
+  const officeLocation = data?.officeLocation || 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat';
+  const officeLatitude = Number(data?.officeLatitude);
+  const officeLongitude = Number(data?.officeLongitude);
+  const officeRadiusMeters = Number(data?.officeRadiusMeters || 100);
+  const currentDistance = gpsPosition
+    && Number.isFinite(officeLatitude)
+    && Number.isFinite(officeLongitude)
+    ? distanceInMeters(gpsPosition.latitude, gpsPosition.longitude, officeLatitude, officeLongitude)
+    : null;
+  const insideOffice = currentDistance !== null && currentDistance <= officeRadiusMeters;
+  const outsideDetailsReady = outsideReason.trim() !== '' && outsideDuration.trim() !== '';
+  const locationReady = locationMode === 'inside_office' ? insideOffice : outsideDetailsReady;
   const { formattedDuration: liveDuration } = useLiveDuration(!isSpv ? today : null);
   const faceReg = data?.faceRegistration || {};
   const allowAlternative = data?.settings?.allowAlternativeAttendance ?? true;
@@ -264,7 +355,10 @@ const FaceAttendance = () => {
   const hasClockIn = Boolean(today.clockIn);
   const hasClockOut = Boolean(today.clockOut);
   const displayedScore = matchResult?.score ?? lastMatchScore ?? today.faceMatchScore ?? null;
-  const readyForSubmit = useAlternative || livenessVerified;
+  const verificationReady = locationMode === 'outside_office'
+    ? livenessVerified
+    : useAlternative || livenessVerified;
+  const readyForSubmit = verificationReady && locationReady;
   const formattedToday = new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -472,6 +566,88 @@ const FaceAttendance = () => {
             </>
           )}
 
+          <section className="attendance-location-panel">
+            <div className="attendance-location-header">
+              <div>
+                <h3>Mode Absensi</h3>
+                <p>Lokasi kantor: {officeLocation}</p>
+              </div>
+              <button type="button" className="btn-secondary gps-refresh-button" onClick={refreshGpsLocation} disabled={gpsLoading}>
+                {gpsLoading ? 'Memperbarui...' : 'Perbarui Lokasi GPS'}
+              </button>
+            </div>
+
+            <div className="attendance-location-options">
+              <label className={locationMode === 'inside_office' ? 'selected' : ''}>
+                <input
+                  type="radio"
+                  name="location-mode"
+                  value="inside_office"
+                  checked={locationMode === 'inside_office'}
+                  onChange={() => setLocationMode('inside_office')}
+                />
+                <span>
+                  <strong>Absensi di Dalam Kantor (WFO)</strong>
+                  <small>Wajib berada dalam radius geofence kantor.</small>
+                </span>
+              </label>
+              <label className={locationMode === 'outside_office' ? 'selected' : ''}>
+                <input
+                  type="radio"
+                  name="location-mode"
+                  value="outside_office"
+                  checked={locationMode === 'outside_office'}
+                  onChange={() => setLocationMode('outside_office')}
+                />
+                <span>
+                  <strong>Absensi di Luar Kantor (Dinas / WFH)</strong>
+                  <small>Isi alasan dan durasi kegiatan di luar kantor.</small>
+                </span>
+              </label>
+            </div>
+
+            {gpsError && <div className="attendance-gps-error">{gpsError}</div>}
+            <div className={`attendance-gps-status ${locationMode === 'inside_office' && insideOffice ? 'inside' : locationMode === 'inside_office' && currentDistance !== null ? 'outside' : 'unknown'}`}>
+              {currentDistance === null
+                ? 'Lokasi GPS belum tersedia.'
+                : locationMode === 'inside_office' && insideOffice
+                  ? `Di dalam zona kantor · jarak ${currentDistance} m`
+                  : `Jarak Anda ${currentDistance} m dari kantor · radius ${officeRadiusMeters} m`}
+              {gpsPosition?.accuracy ? ` · Akurasi ±${Math.round(gpsPosition.accuracy)} m` : ''}
+            </div>
+
+            {locationMode === 'inside_office' && currentDistance !== null && !insideOffice && (
+              <div className="attendance-location-warning">
+                Tidak bisa absen karena Anda berada di luar zona kantor. Jarak Anda {currentDistance} m dari kantor, batas radius {officeRadiusMeters} m.
+              </div>
+            )}
+
+            {locationMode === 'outside_office' && (
+              <div className="attendance-outside-form">
+                <label className="notes-label" htmlFor="outside-reason">Alasan Absen di Luar Kantor</label>
+                <textarea
+                  id="outside-reason"
+                  className="notes-input"
+                  rows="2"
+                  value={outsideReason}
+                  onChange={(e) => setOutsideReason(e.target.value)}
+                  placeholder="Contoh: Kunjungan klien / Dinas luar"
+                  required
+                />
+                <label className="notes-label" htmlFor="outside-duration">Durasi di Luar Kantor</label>
+                <input
+                  id="outside-duration"
+                  type="text"
+                  className="notes-input"
+                  value={outsideDuration}
+                  onChange={(e) => setOutsideDuration(e.target.value)}
+                  placeholder="Contoh: 3 Jam atau 1 Hari Full"
+                  required
+                />
+              </div>
+            )}
+          </section>
+
           <div className={`attendance-actions ${isSpv ? 'spv-clock-actions' : ''}`} style={{ marginTop: '1rem' }}>
             <button
               type="button"
@@ -505,10 +681,10 @@ const FaceAttendance = () => {
 
             <section className="spv-location-card">
               <div className="spv-location-title"><span>⌖</span> Lokasi sesuai area kantor</div>
-              <small>Kantor Pusat &middot; Jakarta Selatan</small>
+              <small>{officeLocation}</small>
               <div className="spv-location-footer">
-                <b>Dalam radius 50 m</b>
-                <span>Akurasi GPS &plusmn;5 m</span>
+                <b>Area kantor terdaftar</b>
+                <span>Informasi dari Pengaturan HRD</span>
               </div>
             </section>
 
@@ -585,6 +761,14 @@ const FaceAttendance = () => {
             <div className="approval-note">
               Data biometrik tidak disimpan secara terbuka. Jika kamera mengalami kendala, gunakan tombol Prosedur Alternatif.
             </div>
+            <section className="spv-location-card office-location-card">
+              <div className="spv-location-title"><span>⌖</span> Lokasi area kantor</div>
+              <small>{officeLocation}</small>
+              <div className="spv-location-footer">
+                <b>Area kantor terdaftar</b>
+                <span>Informasi dari Pengaturan HRD</span>
+              </div>
+            </section>
           </aside>
         )}
       </div>
