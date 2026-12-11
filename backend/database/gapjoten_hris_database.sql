@@ -188,7 +188,7 @@ INSERT INTO positions (id, department_id, name, base_salary) VALUES
 
 INSERT INTO employees (id, nip, full_name, gender, phone, address, department_id, position_id, join_date, status) VALUES
   (1, 'EMP001', 'Jonathan', 'male', '081200000001', 'Jl. Sudirman No. 10, Jakarta', 1, 1, '2022-01-10', 'active'),
-  (2, 'EMP002', 'Siti Rahma', 'female', '081200000002', 'Jl. Gatot Subroto No. 24, Jakarta', 2, 5, '2022-02-01', 'active'),
+  (2, 'EMP002', 'Ahmad Ghazy Hibatullah', 'female', '081200000002', 'Jl. Gatot Subroto No. 24, Jakarta', 2, 5, '2022-02-01', 'active'),
   (3, 'EMP003', 'Fadhel Yihua Rafael', 'male', '081234567890', 'Jl. Ahmad Yani No. 15, Bekasi', 1, 2, '2023-01-15', 'active'),
   (4, 'EMP004', 'Dewi Lestari', 'female', '081234567891', 'Jl. Diponegoro No. 8, Bandung', 1, 3, '2023-02-01', 'active'),
   (5, 'EMP005', 'Fajar Nugroho', 'male', '081234567892', 'Jl. Ahmad Dahlan No. 18, Jakarta', 1, 3, '2023-04-12', 'active'),

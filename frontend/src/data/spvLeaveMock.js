@@ -59,7 +59,7 @@ export const SPV_LEAVE_DEMO_ROWS = [
     reason: 'Cuti tahunan pribadi',
     hasMedicalCertificate: false,
     status: 'approved',
-    approverName: 'Siti Rahma',
+    approverName: 'Ahmad Ghazy Hibatullah',
     decisionNotes: 'Disetujui sesuai kebijakan cuti tahunan.',
     createdAt: '2026-12-05 14:20:00',
     dataUpdatedAt: '2026-12-08 11:00:00',
