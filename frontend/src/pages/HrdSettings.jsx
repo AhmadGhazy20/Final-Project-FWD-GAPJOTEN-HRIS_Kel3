@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../services/api.js';
+import OfficeGeofenceMap from '../components/common/OfficeGeofenceMap.jsx';
 
 const HrdSettings = () => {
   const [loading, setLoading] = useState(true);
@@ -9,8 +10,8 @@ const HrdSettings = () => {
   const [settings, setSettings] = useState({
     company_name: 'GAPJOTEN Technology Solutions',
     office_location: 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat',
-    office_latitude: '-6.40091',
-    office_longitude: '106.87186',
+    office_latitude: '-6.4115367',
+    office_longitude: '106.8748398',
     office_radius_meters: 100,
     work_start: '08:00',
     work_end: '17:00',
@@ -36,8 +37,8 @@ const HrdSettings = () => {
       setSettings({
         company_name: s.company_name || 'GAPJOTEN Technology Solutions',
         office_location: s.office_location || 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat',
-        office_latitude: s.office_latitude || '-6.40091',
-        office_longitude: s.office_longitude || '106.87186',
+        office_latitude: s.office_latitude || '-6.4115367',
+        office_longitude: s.office_longitude || '106.8748398',
         office_radius_meters: Number(s.office_radius_meters ?? 100),
         work_start: s.work_start || '08:00',
         work_end: s.work_end || '17:00',
@@ -270,6 +271,16 @@ const HrdSettings = () => {
                   {locatingOffice ? 'Mengambil Lokasi...' : 'Ambil Lokasi Saya Sekarang'}
                 </button>
                 <small>Gunakan saat perangkat berada tepat di titik kantor yang ingin dijadikan pusat geofence.</small>
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label className="notes-label">Pratinjau Zona Radius Kantor</label>
+                <OfficeGeofenceMap
+                  officeLat={settings.office_latitude}
+                  officeLng={settings.office_longitude}
+                  radiusMeters={settings.office_radius_meters}
+                  officeLabel={settings.office_location}
+                  height={240}
+                />
               </div>
               <div>
                 <label className="notes-label" htmlFor="set-start">Jam Masuk (WIB)</label>

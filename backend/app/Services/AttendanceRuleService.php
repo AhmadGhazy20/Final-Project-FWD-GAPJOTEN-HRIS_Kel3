@@ -13,8 +13,8 @@ class AttendanceRuleService
     public const DEFAULT_LATE_TOLERANCE_MINUTES = 0;
     public const DEFAULT_OVERTIME_START = '18:00';
     public const DEFAULT_OFFICE_LOCATION = 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat';
-    public const DEFAULT_OFFICE_LATITUDE = -6.40091;
-    public const DEFAULT_OFFICE_LONGITUDE = 106.87186;
+    public const DEFAULT_OFFICE_LATITUDE = -6.4115367;
+    public const DEFAULT_OFFICE_LONGITUDE = 106.8748398;
     public const DEFAULT_OFFICE_RADIUS_METERS = 100;
 
     /** @var array<string, bool> */
@@ -312,7 +312,8 @@ class AttendanceRuleService
                 'lateCount' => $count,
                 'totalLateMinutes' => $minutes,
                 'nextThreshold' => 3,
-                'message' => 'Pengingat kedisiplinan: hindari terlambat mencapai 3 kali agar tidak terkena SP 1.',
+                'summonedBy' => 'SPV',
+                'message' => 'Peringatan dari SPV (1–2x terlambat): harap segera menghadap ke SPV divisi Anda untuk pembinaan agar tidak terkena SP 1.',
             ];
         }
 
@@ -324,7 +325,8 @@ class AttendanceRuleService
                 'lateCount' => $count,
                 'totalLateMinutes' => $minutes,
                 'nextThreshold' => 5,
-                'message' => 'Surat Peringatan 1 aktif bulan ini (3–4x terlambat). Masuk daftar evaluasi SPV.',
+                'summonedBy' => 'HRD',
+                'message' => 'Panggilan dari HRD — Surat Peringatan 1 aktif (3–4x terlambat). Harap segera menghadap ke HRD untuk tindak lanjut.',
             ];
         }
 
@@ -336,7 +338,8 @@ class AttendanceRuleService
                 'lateCount' => $count,
                 'totalLateMinutes' => $minutes,
                 'nextThreshold' => 7,
-                'message' => 'Surat Peringatan 2 aktif bulan ini (5–6x terlambat). Memerlukan pembinaan SPV & HRD.',
+                'summonedBy' => 'HRD',
+                'message' => 'Panggilan dari HRD — Surat Peringatan 2 aktif (5–6x terlambat). Harap segera menghadap ke HRD untuk pembinaan resmi.',
             ];
         }
 
@@ -347,7 +350,8 @@ class AttendanceRuleService
             'lateCount' => $count,
             'totalLateMinutes' => $minutes,
             'nextThreshold' => null,
-            'message' => 'Surat Peringatan 3 aktif bulan ini (≥ 7x terlambat). Ditindaklanjuti resmi oleh HRD.',
+            'summonedBy' => 'HRD',
+            'message' => 'Panggilan dari HRD — Surat Peringatan 3 aktif (≥ 7x terlambat). Harap segera menghadap ke HRD untuk tindak lanjut resmi.',
         ];
     }
 

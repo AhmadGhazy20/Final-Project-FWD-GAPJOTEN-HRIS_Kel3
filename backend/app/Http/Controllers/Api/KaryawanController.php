@@ -266,6 +266,7 @@ class KaryawanController extends Controller
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'late_reason' => ['nullable', 'string', 'max:255'],
             'early_leave_reason' => ['nullable', 'string', 'max:255'],
             'location_mode' => ['required', 'string', 'in:inside_office,outside_office'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
@@ -294,6 +295,13 @@ class KaryawanController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Prosedur absensi alternatif sedang dinonaktifkan oleh HRD.',
+            ], 422);
+        }
+
+        if ($method === 'manual' && trim((string) ($data['notes'] ?? '')) === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Alasan kendala kamera wajib diisi saat menggunakan prosedur alternatif.',
             ], 422);
         }
 
@@ -333,7 +341,26 @@ class KaryawanController extends Controller
         $rules = $this->attendanceRules->getRules();
         $clockInEval = $this->attendanceRules->evaluateClockIn($now, $rules);
         $status = $clockInEval['isLate'] ? 'late' : 'present';
-        $notes = $data['notes'] ?? ($method === 'manual' ? 'Absensi alternatif tanpa kamera' : null);
+        $lateReason = trim((string) ($data['late_reason'] ?? ''));
+        $rawNotes = trim((string) ($data['notes'] ?? ''));
+
+        if ($clockInEval['isLate'] && $lateReason === '' && $rawNotes === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Alasan keterlambatan wajib diisi karena Clock In melewati batas jam masuk (' . $rules['lateDeadline'] . ' WIB).',
+            ], 422);
+        }
+
+        $noteParts = [];
+        if ($rawNotes !== '') {
+            $noteParts[] = $rawNotes;
+        } elseif ($method === 'manual') {
+            $noteParts[] = 'Absensi alternatif tanpa kamera';
+        }
+        if ($clockInEval['isLate'] && $lateReason !== '') {
+            $noteParts[] = 'Alasan terlambat: ' . $lateReason;
+        }
+        $notes = count($noteParts) > 0 ? mb_substr(implode(' | ', $noteParts), 0, 255) : null;
         $metricPayload = $this->attendanceRules->metricWritePayload([
             'late_minutes' => $clockInEval['lateMinutes'],
             'overtime_minutes' => 0,
@@ -385,6 +412,7 @@ class KaryawanController extends Controller
             'liveness_passed' => ['sometimes', 'boolean'],
             'face_signature' => ['nullable', 'string', 'min:12', 'max:20000'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'late_reason' => ['nullable', 'string', 'max:255'],
             'early_leave_reason' => ['nullable', 'string', 'max:255'],
             'location_mode' => ['required', 'string', 'in:inside_office,outside_office'],
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
@@ -413,6 +441,13 @@ class KaryawanController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Prosedur absensi alternatif sedang dinonaktifkan oleh HRD.',
+            ], 422);
+        }
+
+        if ($method === 'manual' && trim((string) ($data['notes'] ?? '')) === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Alasan kendala kamera wajib diisi saat menggunakan prosedur alternatif.',
             ], 422);
         }
 
@@ -459,6 +494,12 @@ class KaryawanController extends Controller
         $rules = $this->attendanceRules->getRules();
         $clockOutEval = $this->attendanceRules->evaluateClockOut($now, $rules);
         $earlyReason = trim((string) ($data['early_leave_reason'] ?? ''));
+        if ($clockOutEval['isEarly'] && $earlyReason === '') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Alasan pulang lebih awal wajib diisi karena Clock Out dilakukan sebelum pukul '.$rules['workEnd'].' WIB.',
+            ], 422);
+        }
         $noteParts = array_filter([
             $data['notes'] ?? $existing->notes,
             $clockOutEval['isEarly'] && $earlyReason !== ''

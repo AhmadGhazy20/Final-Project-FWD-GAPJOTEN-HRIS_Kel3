@@ -246,13 +246,21 @@ const Navbar = () => {
     }
 
     const discipline = karyawanDash.monthlyStats?.discipline;
-    if (discipline && discipline.code !== 'safe') {
+    if (discipline && discipline.code === 'warning') {
       items.push({
-        id: `discipline-${discipline.code}`,
-        tone: discipline.code === 'warning' ? 'warn' : 'danger',
-        title: `Status Kedisiplinan: ${discipline.label}`,
-        detail: `${discipline.lateCount}x terlambat bulan ini — ${discipline.message}`,
-        to: '/',
+        id: `discipline-spv-${discipline.lateCount}`,
+        tone: 'warn',
+        title: `Panggilan dari SPV (${discipline.lateCount}x Terlambat)`,
+        detail: `Anda tercatat terlambat ${discipline.lateCount}x bulan ini (${discipline.label}). Harap segera menghadap ke SPV divisi Anda.`,
+        to: '/riwayat-absensi',
+      });
+    } else if (discipline && ['sp1', 'sp2', 'sp3'].includes(discipline.code)) {
+      items.push({
+        id: `discipline-hrd-${discipline.code}`,
+        tone: 'danger',
+        title: `Panggilan dari HRD — ${discipline.label} (${discipline.lateCount}x Terlambat)`,
+        detail: `Status kedisiplinan Anda telah mencapai ${discipline.label}. Harap segera menghadap ke HRD untuk tindak lanjut resmi.`,
+        to: '/riwayat-absensi',
       });
     }
 

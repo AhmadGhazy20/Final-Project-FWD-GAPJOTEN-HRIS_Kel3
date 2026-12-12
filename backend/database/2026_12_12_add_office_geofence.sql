@@ -12,8 +12,8 @@ ALTER TABLE attendances
 INSERT INTO system_settings (setting_key, setting_value, description, updated_by)
 VALUES
   ('office_location', 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat', 'Lokasi kantor operasional utama', NULL),
-  ('office_latitude', '-6.40091', 'Latitude titik kantor untuk geofencing', NULL),
-  ('office_longitude', '106.87186', 'Longitude titik kantor untuk geofencing', NULL),
+  ('office_latitude', '-6.4115367', 'Latitude titik kantor untuk geofencing', NULL),
+  ('office_longitude', '106.8748398', 'Longitude titik kantor untuk geofencing', NULL),
   ('office_radius_meters', '100', 'Radius geofence kantor dalam meter', NULL)
 ON DUPLICATE KEY UPDATE
   setting_value = VALUES(setting_value),

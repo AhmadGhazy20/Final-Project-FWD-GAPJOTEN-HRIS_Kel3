@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth.js';
 import { useLiveDuration } from '../hooks/useLiveDuration.js';
 import { extractFaceDescriptor, loadFaceModels } from '../utils/faceSignature.js';
 import { attendanceStatusLabel, formatDateTime } from '../utils/formatters.js';
+import OfficeGeofenceMap from '../components/common/OfficeGeofenceMap.jsx';
 
 const distanceInMeters = (latitude, longitude, officeLatitude, officeLongitude) => {
   const earthRadius = 6371000;
@@ -45,6 +46,7 @@ const FaceAttendance = () => {
   const [livenessVerified, setLivenessVerified] = useState(false);
   const [useAlternative, setUseAlternative] = useState(false);
   const [notes, setNotes] = useState('');
+  const [lateReason, setLateReason] = useState('');
   const [earlyModalOpen, setEarlyModalOpen] = useState(false);
   const [earlyReason, setEarlyReason] = useState('');
   const [earlyError, setEarlyError] = useState('');
@@ -276,13 +278,25 @@ const FaceAttendance = () => {
       return;
     }
 
+    if (action === 'in' && isLateClockIn && !lateReason.trim()) {
+      setFeedback({ message: '', error: `Alasan keterlambatan wajib diisi karena waktu sudah melewati pukul ${lateDeadline} WIB.` });
+      setSaving(false);
+      return;
+    }
+
+    if (method === 'manual' && !notes.trim()) {
+      setFeedback({ message: '', error: 'Alasan kendala kamera wajib diisi saat menggunakan prosedur alternatif.' });
+      setSaving(false);
+      return;
+    }
+
     if (method === 'face' && (!livenessPassed || !faceSignature)) {
       setFeedback({ message: '', error: 'Silakan aktifkan kamera dan selesaikan pencocokan wajah terlebih dahulu.' });
       setSaving(false);
       return;
     }
 
-    if (action === 'out' && !isSpv && !earlyLeaveReason) {
+    if (action === 'out' && !earlyLeaveReason) {
       const wibNow = getCurrentWibTime();
       if (wibNow < workEnd) {
         setEarlyError('');
@@ -298,6 +312,7 @@ const FaceAttendance = () => {
         liveness_passed: livenessPassed,
         ...(method === 'face' ? { face_signature: faceSignature } : {}),
         notes: notes || null,
+        ...(action === 'in' && lateReason.trim() ? { late_reason: lateReason.trim() } : {}),
         locationMode,
         latitude: gpsPosition?.latitude ?? null,
         longitude: gpsPosition?.longitude ?? null,
@@ -314,6 +329,7 @@ const FaceAttendance = () => {
       }
       setFeedback({ message: res.message, error: '' });
       setNotes('');
+      setLateReason('');
       setOutsideReason('');
       setOutsideDuration('');
       setEarlyModalOpen(false);
@@ -355,10 +371,20 @@ const FaceAttendance = () => {
   const hasClockIn = Boolean(today.clockIn);
   const hasClockOut = Boolean(today.clockOut);
   const displayedScore = matchResult?.score ?? lastMatchScore ?? today.faceMatchScore ?? null;
+  const alternativeNotesReady = !useAlternative || notes.trim() !== '';
   const verificationReady = locationMode === 'outside_office'
     ? livenessVerified
-    : useAlternative || livenessVerified;
+    : (useAlternative && alternativeNotesReady) || livenessVerified;
+  const currentWibTime = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(now);
+  const isLateClockIn = !hasClockIn && currentWibTime > lateDeadline;
+  const lateReasonReady = !isLateClockIn || lateReason.trim() !== '';
   const readyForSubmit = verificationReady && locationReady;
+  const readyForClockIn = readyForSubmit && lateReasonReady;
   const formattedToday = new Intl.DateTimeFormat('id-ID', {
     weekday: 'long',
     day: 'numeric',
@@ -552,18 +578,52 @@ const FaceAttendance = () => {
             </div>
           )}
 
-          {!isSpv && (
+          {(!isSpv || useAlternative) && (
             <>
-              <label className="notes-label" htmlFor="face-notes">Catatan (opsional)</label>
+              <label className="notes-label" htmlFor="face-notes">
+                {useAlternative ? (
+                  <>Alasan Kendala Kamera <span style={{ color: '#dc2626' }}>*</span> (Wajib)</>
+                ) : (
+                  'Catatan (opsional)'
+                )}
+              </label>
               <textarea
                 id="face-notes"
                 className="notes-input"
                 rows="2"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                placeholder={useAlternative ? 'Jelaskan kendala kamera / keterangan kehadiran' : 'Contoh: Hadir WFO'}
+                required={useAlternative}
+                placeholder={useAlternative ? 'Wajib diisi: jelaskan kendala kamera (contoh: kamera laptop rusak / izin kamera diblokir)' : 'Contoh: Hadir WFO'}
               />
+              {useAlternative && !notes.trim() && (
+                <div className="attendance-location-warning" style={{ marginTop: '0.35rem', marginBottom: '0.75rem' }}>
+                  Isi alasan kendala kamera terlebih dahulu untuk mengaktifkan tombol Clock In / Clock Out.
+                </div>
+              )}
             </>
+          )}
+
+          {isLateClockIn && (
+            <div style={{ marginBottom: '0.85rem' }}>
+              <label className="notes-label" htmlFor="late-reason">
+                Alasan Terlambat <span style={{ color: '#dc2626' }}>*</span> (Wajib — Lewat {lateDeadline} WIB)
+              </label>
+              <textarea
+                id="late-reason"
+                className="notes-input"
+                rows="2"
+                value={lateReason}
+                onChange={(e) => setLateReason(e.target.value)}
+                required
+                placeholder="Wajib diisi: jelaskan alasan keterlambatan Anda (contoh: Macet di perjalanan / Hujan deras)"
+              />
+              {!lateReason.trim() && (
+                <div className="attendance-location-warning" style={{ marginTop: '0.35rem' }}>
+                  Waktu saat ini ({currentWibTime} WIB) melewati batas masuk {lateDeadline} WIB. Isi alasan keterlambatan untuk mengaktifkan tombol Clock In.
+                </div>
+              )}
+            </div>
           )}
 
           <section className="attendance-location-panel">
@@ -605,6 +665,15 @@ const FaceAttendance = () => {
                 </span>
               </label>
             </div>
+
+            <OfficeGeofenceMap
+              officeLat={officeLatitude}
+              officeLng={officeLongitude}
+              radiusMeters={officeRadiusMeters}
+              officeLabel={officeLocation}
+              userPosition={gpsPosition}
+              height={230}
+            />
 
             {gpsError && <div className="attendance-gps-error">{gpsError}</div>}
             <div className={`attendance-gps-status ${locationMode === 'inside_office' && insideOffice ? 'inside' : locationMode === 'inside_office' && currentDistance !== null ? 'outside' : 'unknown'}`}>
@@ -652,7 +721,7 @@ const FaceAttendance = () => {
             <button
               type="button"
               className="btn-primary"
-              disabled={loading || saving || verifying || hasClockIn || !readyForSubmit}
+              disabled={loading || saving || verifying || hasClockIn || !readyForClockIn}
               onClick={() => submitClock('in')}
             >
               {hasClockIn ? `Sudah Clock In (${today.clockIn})` : isSpv ? 'Clock In sekarang' : 'Clock In'}

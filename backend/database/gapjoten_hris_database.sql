@@ -244,8 +244,8 @@ INSERT INTO company_announcements (id, title, body, created_by, published_at) VA
 INSERT INTO system_settings (setting_key, setting_value, description, updated_by) VALUES
   ('company_name', 'GAPJOTEN Technology Solutions', 'Nama resmi perusahaan', 2),
   ('office_location', 'Jl. Sindangkarsa RT 05/10 No. 100, Kel. Sukamaju Baru, Kec. Tapos, Depok, Jawa Barat', 'Lokasi kantor operasional utama', 2),
-  ('office_latitude', '-6.40091', 'Latitude titik kantor untuk geofencing', 2),
-  ('office_longitude', '106.87186', 'Longitude titik kantor untuk geofencing', 2),
+  ('office_latitude', '-6.4115367', 'Latitude titik kantor untuk geofencing', 2),
+  ('office_longitude', '106.8748398', 'Longitude titik kantor untuk geofencing', 2),
   ('office_radius_meters', '100', 'Radius geofence kantor dalam meter', 2),
   ('work_start', '08:00', 'Jam masuk kerja standar (WIB)', 2),
   ('work_end', '17:00', 'Jam pulang kerja standar (WIB)', 2),
